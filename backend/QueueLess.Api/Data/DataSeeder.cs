@@ -101,6 +101,63 @@ public class DataSeeder
             await _db.SaveChangesAsync();
         }
 
+        // 2d. Seed Pharmacy & Lab Staff for Apollo if missing
+        var existingHospA = await _db.Hospitals.FirstOrDefaultAsync(h => h.RegistrationNumber == "HOSP-BLR-001");
+        if (existingHospA != null)
+        {
+            var pharmEmail = "pharmacy.apollo@queueless.local";
+            if (!await _db.Users.AnyAsync(u => u.Email == pharmEmail))
+            {
+                var pUser = new User
+                {
+                    Id = Guid.NewGuid(),
+                    Email = pharmEmail,
+                    PasswordHash = _auth.HashPassword("Pharmacy@123"),
+                    FullName = "Ramesh Kumar (Chief Pharmacist)",
+                    PhoneNumber = "+919876543210",
+                    Role = UserRoles.Pharmacy,
+                    IsActive = true,
+                    CreatedAt = DateTime.UtcNow
+                };
+                _db.Users.Add(pUser);
+                _db.HospitalMembers.Add(new HospitalMember
+                {
+                    Id = Guid.NewGuid(),
+                    HospitalId = existingHospA.Id,
+                    UserId = pUser.Id,
+                    RoleInHospital = HospitalMemberRoles.Pharmacy,
+                    CreatedAt = DateTime.UtcNow
+                });
+                await _db.SaveChangesAsync();
+            }
+
+            var labEmail = "lab.apollo@queueless.local";
+            if (!await _db.Users.AnyAsync(u => u.Email == labEmail))
+            {
+                var lUser = new User
+                {
+                    Id = Guid.NewGuid(),
+                    Email = labEmail,
+                    PasswordHash = _auth.HashPassword("Lab@123"),
+                    FullName = "Priya Verma (Diagnostic Lab Tech)",
+                    PhoneNumber = "+919876543211",
+                    Role = UserRoles.LabTechnician,
+                    IsActive = true,
+                    CreatedAt = DateTime.UtcNow
+                };
+                _db.Users.Add(lUser);
+                _db.HospitalMembers.Add(new HospitalMember
+                {
+                    Id = Guid.NewGuid(),
+                    HospitalId = existingHospA.Id,
+                    UserId = lUser.Id,
+                    RoleInHospital = HospitalMemberRoles.LabTechnician,
+                    CreatedAt = DateTime.UtcNow
+                });
+                await _db.SaveChangesAsync();
+            }
+        }
+
         // 3. Seed Hospital A: Apollo City Hospital (APPROVED)
         var hospitalAReg = "HOSP-BLR-001";
         var hospitalA = await _db.Hospitals.FirstOrDefaultAsync(h => h.RegistrationNumber == hospitalAReg);
@@ -198,6 +255,50 @@ public class DataSeeder
                 HospitalId = hospitalA.Id,
                 UserId = docRajeshUser.Id,
                 RoleInHospital = HospitalMemberRoles.Doctor,
+                CreatedAt = DateTime.UtcNow
+            });
+
+            // Pharmacy Staff
+            var pharmUser = new User
+            {
+                Id = Guid.NewGuid(),
+                Email = "pharmacy.apollo@queueless.local",
+                PasswordHash = _auth.HashPassword("Pharmacy@123"),
+                FullName = "Ramesh Kumar (Chief Pharmacist)",
+                PhoneNumber = "+919876543210",
+                Role = UserRoles.Pharmacy,
+                IsActive = true,
+                CreatedAt = DateTime.UtcNow
+            };
+            _db.Users.Add(pharmUser);
+            _db.HospitalMembers.Add(new HospitalMember
+            {
+                Id = Guid.NewGuid(),
+                HospitalId = hospitalA.Id,
+                UserId = pharmUser.Id,
+                RoleInHospital = HospitalMemberRoles.Pharmacy,
+                CreatedAt = DateTime.UtcNow
+            });
+
+            // Lab Technician Staff
+            var labUser = new User
+            {
+                Id = Guid.NewGuid(),
+                Email = "lab.apollo@queueless.local",
+                PasswordHash = _auth.HashPassword("Lab@123"),
+                FullName = "Priya Verma (Diagnostic Lab Tech)",
+                PhoneNumber = "+919876543211",
+                Role = UserRoles.LabTechnician,
+                IsActive = true,
+                CreatedAt = DateTime.UtcNow
+            };
+            _db.Users.Add(labUser);
+            _db.HospitalMembers.Add(new HospitalMember
+            {
+                Id = Guid.NewGuid(),
+                HospitalId = hospitalA.Id,
+                UserId = labUser.Id,
+                RoleInHospital = HospitalMemberRoles.LabTechnician,
                 CreatedAt = DateTime.UtcNow
             });
 

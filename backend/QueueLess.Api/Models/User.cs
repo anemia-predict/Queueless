@@ -8,6 +8,8 @@ public static class UserRoles
     public const string HospitalAdmin = "HospitalAdmin";
     public const string Doctor = "Doctor";
     public const string Patient = "Patient";
+    public const string Pharmacy = "Pharmacy";
+    public const string LabTechnician = "LabTechnician";
 }
 
 public class User
@@ -42,4 +44,6 @@ public class User
     public ICollection<HospitalMember> HospitalMemberships { get; set; } = new List<HospitalMember>();
     public ICollection<Booking> Bookings { get; set; } = new List<Booking>();
     public ICollection<Notification> Notifications { get; set; } = new List<Notification>();
+    public ICollection<Prescription> Prescriptions { get; set; } = new List<Prescription>();
+    public ICollection<PatientMedicalReport> MedicalReports { get; set; } = new List<PatientMedicalReport>();
 }

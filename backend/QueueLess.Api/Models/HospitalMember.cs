@@ -8,6 +8,8 @@ public static class HospitalMemberRoles
     public const string Admin = "Admin";
     public const string Operator = "Operator";
     public const string Doctor = "Doctor";
+    public const string Pharmacy = "Pharmacy";
+    public const string LabTechnician = "LabTechnician";
 }
 
 public class HospitalMember

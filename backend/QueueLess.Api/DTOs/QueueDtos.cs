@@ -21,6 +21,7 @@ public class QueueSessionDto
     public int CompletedCount { get; set; }
     public BookingResponseDto? CurrentServingBooking { get; set; }
     public List<BookingResponseDto> WaitingBookings { get; set; } = new();
+    public DateTime? UpdatedAt { get; set; }
 }
 
 public class OpenQueueSessionDto

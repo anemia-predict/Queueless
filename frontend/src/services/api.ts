@@ -13,6 +13,14 @@ import {
   PlatformAnalytics,
   AIModelMetrics,
   NotificationItem,
+  Prescription,
+  MedicalReport,
+  PatientUnifiedHistory,
+  PatientSearchResult,
+  CreatePrescriptionPayload,
+  UploadMedicalReportPayload,
+  HospitalStaff,
+  CreateHospitalStaffPayload,
 } from '../types';
 
 const API_BASE = '/api/v1';
@@ -126,4 +134,36 @@ export const api = {
   // Notifications
   getNotifications: () => apiClient.get<NotificationItem[]>('/notifications').then((res) => res.data),
   markNotificationRead: (id: string) => apiClient.post<any>(`/notifications/${id}/read`).then((res) => res.data),
+
+  // Medical Records, Prescriptions & Pharmacy
+  createPrescription: (data: CreatePrescriptionPayload) =>
+    apiClient.post<Prescription>('/medical-records/prescriptions', data).then((res) => res.data),
+  getMyPrescriptions: () =>
+    apiClient.get<Prescription[]>('/medical-records/prescriptions/my').then((res) => res.data),
+  getPatientPrescriptions: (patientId: string) =>
+    apiClient.get<Prescription[]>(`/medical-records/prescriptions/patient/${patientId}`).then((res) => res.data),
+  getPrescriptionByToken: (hospitalId: string, tokenNumber: number) =>
+    apiClient.get<Prescription>('/medical-records/prescriptions/pharmacy/token', { params: { hospitalId, tokenNumber } }).then((res) => res.data),
+  getPrescriptionByBooking: (bookingId: string) =>
+    apiClient.get<Prescription>(`/medical-records/prescriptions/pharmacy/booking/${bookingId}`).then((res) => res.data),
+  dispensePrescription: (prescriptionId: string, pharmacistNotes?: string) =>
+    apiClient.post<Prescription>(`/medical-records/prescriptions/${prescriptionId}/dispense`, { pharmacistNotes }).then((res) => res.data),
+  uploadMedicalReport: (data: UploadMedicalReportPayload) =>
+    apiClient.post<MedicalReport>('/medical-records/reports', data).then((res) => res.data),
+  getPatientUnifiedHistory: (patientId: string) =>
+    apiClient.get<PatientUnifiedHistory>(`/medical-records/history/${patientId}`).then((res) => res.data),
+  getMyUnifiedHistory: () =>
+    apiClient.get<PatientUnifiedHistory>('/medical-records/history/my').then((res) => res.data),
+  searchPatients: (query: string, hospitalId?: string) =>
+    apiClient.get<PatientSearchResult[]>('/medical-records/search-patients', { params: { query, hospitalId } }).then((res) => res.data),
+
+  // Hospital Staff Management (Pharmacy, Lab Technicians)
+  getHospitalStaff: () =>
+    apiClient.get<HospitalStaff[]>('/hospital/staff').then((res) => res.data),
+  createHospitalStaff: (data: CreateHospitalStaffPayload) =>
+    apiClient.post<HospitalStaff>('/hospital/staff', data).then((res) => res.data),
+  updateHospitalStaff: (id: string, data: any) =>
+    apiClient.put<HospitalStaff>(`/hospital/staff/${id}`, data).then((res) => res.data),
+  deleteHospitalStaff: (id: string) =>
+    apiClient.delete(`/hospital/staff/${id}`).then((res) => res.data),
 };

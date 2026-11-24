@@ -54,6 +54,8 @@ public class BookingResponseDto
     public bool IsDoctorRoomCheckedIn { get; set; }
     public DateTime? DoctorRoomCheckInTime { get; set; }
     public DateTime? CallTimeoutTime { get; set; }
+    public string? QueueStatus { get; set; }
+    public DateTime? QueueUpdatedAt { get; set; }
 }
 
 public class QueueStatusResponseDto

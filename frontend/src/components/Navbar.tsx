@@ -44,6 +44,8 @@ export const Navbar: React.FC = () => {
     if (role === 'PlatformAdmin') navigate('/platform');
     else if (role === 'HospitalAdmin') navigate('/hospital');
     else if (role === 'Doctor') navigate('/doctor');
+    else if (role === 'Pharmacy') navigate('/pharmacy');
+    else if (role === 'LabTechnician') navigate('/lab');
     else navigate('/patient');
   };
 
@@ -77,6 +79,16 @@ export const Navbar: React.FC = () => {
             )}
             {user?.role === 'Doctor' && (
               <Link to="/doctor" className="hover:text-teal-600 transition">Doctor Queue Console</Link>
+            )}
+            {(user?.role === 'Pharmacy' || user?.role === 'HospitalAdmin') && (
+              <Link to="/pharmacy" className="hover:text-teal-600 transition flex items-center gap-1">
+                <span>Pharmacy</span>
+              </Link>
+            )}
+            {(user?.role === 'LabTechnician' || user?.role === 'HospitalAdmin') && (
+              <Link to="/lab" className="hover:text-teal-600 transition flex items-center gap-1">
+                <span>Diagnostic Lab</span>
+              </Link>
             )}
             {user?.role === 'PlatformAdmin' && (
               <Link to="/platform" className="hover:text-teal-600 transition">Platform Admin</Link>
@@ -150,6 +162,26 @@ export const Navbar: React.FC = () => {
                       <div className="text-slate-500">doctor.rajesh@queueless.local</div>
                     </div>
                     {user?.role === 'Doctor' && <CheckCircle2 className="w-4 h-4 text-teal-600" />}
+                  </button>
+                  <button
+                    onClick={() => handleRoleSwitch('Pharmacy')}
+                    className="w-full text-left px-3 py-2 text-xs hover:bg-emerald-50 flex items-center justify-between text-slate-700"
+                  >
+                    <div>
+                      <div className="font-semibold text-slate-900">Apollo Pharmacy</div>
+                      <div className="text-slate-500">pharmacy.apollo@queueless.local</div>
+                    </div>
+                    {user?.role === 'Pharmacy' && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
+                  </button>
+                  <button
+                    onClick={() => handleRoleSwitch('LabTechnician')}
+                    className="w-full text-left px-3 py-2 text-xs hover:bg-cyan-50 flex items-center justify-between text-slate-700"
+                  >
+                    <div>
+                      <div className="font-semibold text-slate-900">Diagnostic Lab Tech</div>
+                      <div className="text-slate-500">lab.apollo@queueless.local</div>
+                    </div>
+                    {user?.role === 'LabTechnician' && <CheckCircle2 className="w-4 h-4 text-cyan-600" />}
                   </button>
                   <button
                     onClick={() => handleRoleSwitch('PlatformAdmin')}
@@ -294,6 +326,24 @@ export const Navbar: React.FC = () => {
                 className="px-3 py-2 rounded-lg hover:bg-slate-100 transition"
               >
                 Doctor Queue Console
+              </Link>
+            )}
+            {(user?.role === 'Pharmacy' || user?.role === 'HospitalAdmin') && (
+              <Link
+                to="/pharmacy"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2 rounded-lg hover:bg-slate-100 transition"
+              >
+                Pharmacy Dispensary
+              </Link>
+            )}
+            {(user?.role === 'LabTechnician' || user?.role === 'HospitalAdmin') && (
+              <Link
+                to="/lab"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2 rounded-lg hover:bg-slate-100 transition"
+              >
+                Diagnostic Lab Console
               </Link>
             )}
             {user?.role === 'PlatformAdmin' && (

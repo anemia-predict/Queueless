@@ -22,6 +22,8 @@ export const Login: React.FC = () => {
       if (user.role === 'PlatformAdmin') navigate('/platform');
       else if (user.role === 'HospitalAdmin') navigate('/hospital');
       else if (user.role === 'Doctor') navigate('/doctor');
+      else if (user.role === 'Pharmacy') navigate('/pharmacy');
+      else if (user.role === 'LabTechnician') navigate('/lab');
       else navigate('/patient');
     } catch (err: any) {
       setError(err.response?.data?.message || 'Invalid email or password.');
@@ -38,12 +40,16 @@ export const Login: React.FC = () => {
         role === 'Patient' ? 'patient.arun@queueless.local' :
         role === 'Doctor' ? 'doctor.rajesh@queueless.local' :
         role === 'HospitalAdmin' ? 'apollo.admin@queueless.local' :
+        role === 'Pharmacy' ? 'pharmacy.apollo@queueless.local' :
+        role === 'LabTechnician' ? 'lab.apollo@queueless.local' :
         'platformadmin@queueless.local'
       );
       const passToUse = (
         role === 'PlatformAdmin' ? 'Admin@123456' :
         role === 'HospitalAdmin' ? 'Hospital@123' :
         role === 'Doctor' ? 'Doctor@123' :
+        role === 'Pharmacy' ? 'Pharmacy@123' :
+        role === 'LabTechnician' ? 'Lab@123' :
         'Patient@123'
       );
 
@@ -54,6 +60,8 @@ export const Login: React.FC = () => {
       if (role === 'PlatformAdmin') navigate('/platform');
       else if (role === 'HospitalAdmin') navigate('/hospital');
       else if (role === 'Doctor') navigate('/doctor');
+      else if (role === 'Pharmacy') navigate('/pharmacy');
+      else if (role === 'LabTechnician') navigate('/lab');
       else navigate('/patient');
     } catch (err: any) {
       setError(err.response?.data?.message || 'Login failed.');
@@ -168,9 +176,9 @@ export const Login: React.FC = () => {
           </div>
 
           <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider text-center pt-2">
-            Hospital Staff Accounts
+            Hospital Staff & Clinical Portals
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             <button
               type="button"
               onClick={() => handleQuickLogin('Doctor')}
@@ -179,6 +187,24 @@ export const Login: React.FC = () => {
               <div className="font-bold">🩺 Dr. Rajesh</div>
               <div className="text-[10px] text-purple-700/80 font-normal truncate">doctor.rajesh@queueless.local</div>
               <div className="text-[9px] text-purple-600 font-mono">Doctor@123</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleQuickLogin('Pharmacy')}
+              className="p-2.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-semibold text-left transition shadow-xs"
+            >
+              <div className="font-bold">💊 Apollo Pharmacy</div>
+              <div className="text-[10px] text-emerald-700/80 font-normal truncate">pharmacy.apollo@queueless.local</div>
+              <div className="text-[9px] text-emerald-600 font-mono">Pharmacy@123</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleQuickLogin('LabTechnician')}
+              className="p-2.5 rounded-xl border border-cyan-200 bg-cyan-50 hover:bg-cyan-100 text-cyan-900 text-xs font-semibold text-left transition shadow-xs"
+            >
+              <div className="font-bold">🧪 Diagnostic Lab</div>
+              <div className="text-[10px] text-cyan-700/80 font-normal truncate">lab.apollo@queueless.local</div>
+              <div className="text-[9px] text-cyan-600 font-mono">Lab@123</div>
             </button>
             <button
               type="button"
@@ -192,7 +218,7 @@ export const Login: React.FC = () => {
             <button
               type="button"
               onClick={() => handleQuickLogin('PlatformAdmin')}
-              className="p-2.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold text-left transition shadow-xs"
+              className="p-2.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold text-left transition shadow-xs sm:col-span-2 lg:col-span-2"
             >
               <div className="font-bold">🛡️ Platform Admin</div>
               <div className="text-[10px] text-amber-700/80 font-normal truncate">platformadmin@queueless.local</div>

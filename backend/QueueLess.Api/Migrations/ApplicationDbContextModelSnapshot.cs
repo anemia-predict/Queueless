@@ -85,6 +85,12 @@ namespace QueueLess.Api.Migrations
                     b.Property<DateTime>("BookingTime")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("BuildingCheckInTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("CallTimeoutTime")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("CancellationReason")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
@@ -98,6 +104,9 @@ namespace QueueLess.Api.Migrations
                     b.Property<Guid>("DoctorId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("DoctorRoomCheckInTime")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime?>("EstimatedServiceTime")
                         .HasColumnType("timestamp with time zone");
 
@@ -107,6 +116,12 @@ namespace QueueLess.Api.Migrations
                     b.Property<string>("IdempotencyKey")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("IsBuildingCheckedIn")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDoctorRoomCheckedIn")
+                        .HasColumnType("boolean");
 
                     b.Property<Guid>("PatientUserId")
                         .HasColumnType("uuid");
@@ -472,8 +487,8 @@ namespace QueueLess.Api.Migrations
 
                     b.Property<string>("RequestHash")
                         .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("ResponseBody")
                         .IsRequired()
@@ -627,6 +642,151 @@ namespace QueueLess.Api.Migrations
                     b.HasIndex("UserId", "IsRead");
 
                     b.ToTable("Notifications");
+                });
+
+            modelBuilder.Entity("QueueLess.Api.Models.PatientMedicalReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ClinicalFindings")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FileBase64")
+                        .HasColumnType("text");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<long?>("FileSize")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("HospitalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("MimeType")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid>("PatientUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ReportDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ReportTitle")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ReportType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<Guid>("UploadedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HospitalId");
+
+                    b.HasIndex("PatientUserId");
+
+                    b.HasIndex("ReportDate");
+
+                    b.HasIndex("ReportType");
+
+                    b.HasIndex("UploadedByUserId");
+
+                    b.ToTable("PatientMedicalReports");
+                });
+
+            modelBuilder.Entity("QueueLess.Api.Models.Prescription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("BookingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ClinicalNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Diagnosis")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("DispensedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DispensedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DoctorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("HospitalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("MedicinesJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("PatientUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PharmacistNotes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("PrescribedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<int>("TokenNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.HasIndex("DispensedByUserId");
+
+                    b.HasIndex("DoctorId");
+
+                    b.HasIndex("PatientUserId");
+
+                    b.HasIndex("PrescribedAt");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("HospitalId", "TokenNumber");
+
+                    b.ToTable("Prescriptions");
                 });
 
             modelBuilder.Entity("QueueLess.Api.Models.QueueEvent", b =>
@@ -1042,6 +1202,82 @@ namespace QueueLess.Api.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("QueueLess.Api.Models.PatientMedicalReport", b =>
+                {
+                    b.HasOne("QueueLess.Api.Models.Hospital", "Hospital")
+                        .WithMany()
+                        .HasForeignKey("HospitalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("QueueLess.Api.Models.User", "Patient")
+                        .WithMany("MedicalReports")
+                        .HasForeignKey("PatientUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("QueueLess.Api.Models.User", "UploadedByUser")
+                        .WithMany()
+                        .HasForeignKey("UploadedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Hospital");
+
+                    b.Navigation("Patient");
+
+                    b.Navigation("UploadedByUser");
+                });
+
+            modelBuilder.Entity("QueueLess.Api.Models.Prescription", b =>
+                {
+                    b.HasOne("QueueLess.Api.Models.Booking", "Booking")
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("QueueLess.Api.Models.Department", "Department")
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("QueueLess.Api.Models.User", "DispensedByUser")
+                        .WithMany()
+                        .HasForeignKey("DispensedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("QueueLess.Api.Models.Doctor", "Doctor")
+                        .WithMany()
+                        .HasForeignKey("DoctorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("QueueLess.Api.Models.Hospital", "Hospital")
+                        .WithMany()
+                        .HasForeignKey("HospitalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("QueueLess.Api.Models.User", "Patient")
+                        .WithMany("Prescriptions")
+                        .HasForeignKey("PatientUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Booking");
+
+                    b.Navigation("Department");
+
+                    b.Navigation("DispensedByUser");
+
+                    b.Navigation("Doctor");
+
+                    b.Navigation("Hospital");
+
+                    b.Navigation("Patient");
+                });
+
             modelBuilder.Entity("QueueLess.Api.Models.QueueEvent", b =>
                 {
                     b.HasOne("QueueLess.Api.Models.Booking", "Booking")
@@ -1184,7 +1420,11 @@ namespace QueueLess.Api.Migrations
 
                     b.Navigation("HospitalMemberships");
 
+                    b.Navigation("MedicalReports");
+
                     b.Navigation("Notifications");
+
+                    b.Navigation("Prescriptions");
                 });
 #pragma warning restore 612, 618
         }

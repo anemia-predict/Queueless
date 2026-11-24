@@ -33,6 +33,9 @@ public class UpdateDoctorDto
     public bool? IsActive { get; set; }
 
     public List<Guid>? DepartmentIds { get; set; }
+
+    public string? DoctorEmail { get; set; }
+    public string? DoctorPassword { get; set; }
 }
 
 public class DoctorDto

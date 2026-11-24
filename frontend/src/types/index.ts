@@ -1,4 +1,4 @@
-export type UserRole = 'PlatformAdmin' | 'HospitalAdmin' | 'Doctor' | 'Patient';
+export type UserRole = 'PlatformAdmin' | 'HospitalAdmin' | 'Doctor' | 'Patient' | 'Pharmacy' | 'LabTechnician';
 
 export interface UserProfile {
   id: string;
@@ -89,6 +89,7 @@ export interface QueueSession {
   completedCount: number;
   currentServingBooking?: Booking;
   waitingBookings: Booking[];
+  updatedAt?: string;
 }
 
 export interface Booking {
@@ -118,6 +119,8 @@ export interface Booking {
   isDoctorRoomCheckedIn?: boolean;
   doctorRoomCheckInTime?: string;
   callTimeoutTime?: string;
+  queueStatus?: 'SCHEDULED' | 'OPEN' | 'PAUSED' | 'CLOSED';
+  queueUpdatedAt?: string;
 }
 
 export interface QueueStatus {
@@ -192,4 +195,117 @@ export interface NotificationItem {
   relatedEntityId?: string;
   isRead: boolean;
   createdAt: string;
+}
+
+export interface PrescriptionItem {
+  medicineName: string;
+  dosage?: string;
+  frequency?: string;
+  duration?: string;
+  instructions?: string;
+}
+
+export interface Prescription {
+  id: string;
+  hospitalId: string;
+  hospitalName: string;
+  hospitalCity?: string;
+  patientUserId: string;
+  patientName: string;
+  patientPhone?: string;
+  patientEmail?: string;
+  doctorId: string;
+  doctorName: string;
+  doctorSpecialization?: string;
+  departmentId: string;
+  departmentName: string;
+  bookingId?: string;
+  tokenNumber: number;
+  diagnosis?: string;
+  clinicalNotes?: string;
+  prescribedAt: string;
+  status: 'PRESCRIBED' | 'DISPENSED' | string;
+  dispensedAt?: string;
+  dispensedByName?: string;
+  pharmacistNotes?: string;
+  medicines: PrescriptionItem[];
+}
+
+export interface MedicalReport {
+  id: string;
+  hospitalId: string;
+  hospitalName: string;
+  hospitalCity?: string;
+  patientUserId: string;
+  patientName: string;
+  patientPhone?: string;
+  uploadedByUserId: string;
+  uploadedByName: string;
+  reportTitle: string;
+  reportType: string;
+  reportDate: string;
+  fileName?: string;
+  mimeType?: string;
+  fileSize?: number;
+  fileBase64?: string;
+  clinicalFindings?: string;
+  createdAt: string;
+}
+
+export interface PatientUnifiedHistory {
+  patientId: string;
+  patientName: string;
+  patientEmail: string;
+  patientPhone?: string;
+  prescriptions: Prescription[];
+  medicalReports: MedicalReport[];
+}
+
+export interface PatientSearchResult {
+  id: string;
+  fullName: string;
+  email: string;
+  phoneNumber?: string;
+  latestTokenNumber?: number;
+  latestHospitalName?: string;
+}
+
+export interface CreatePrescriptionPayload {
+  bookingId: string;
+  diagnosis?: string;
+  clinicalNotes?: string;
+  medicines: PrescriptionItem[];
+}
+
+export interface UploadMedicalReportPayload {
+  patientUserId: string;
+  hospitalId: string;
+  reportTitle: string;
+  reportType: string;
+  reportDate?: string;
+  fileName?: string;
+  mimeType?: string;
+  fileSize?: number;
+  fileBase64?: string;
+  clinicalFindings?: string;
+}
+
+export interface HospitalStaff {
+  id: string;
+  hospitalId: string;
+  hospitalName: string;
+  fullName: string;
+  email: string;
+  phoneNumber?: string;
+  role: 'Pharmacy' | 'LabTechnician' | string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface CreateHospitalStaffPayload {
+  fullName: string;
+  email: string;
+  password: string;
+  phoneNumber?: string;
+  role: 'Pharmacy' | 'LabTechnician';
 }

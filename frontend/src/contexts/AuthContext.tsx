@@ -73,6 +73,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         case 'Doctor':
           creds = { email: 'doctor.rajesh@queueless.local', pass: 'Doctor@123' };
           break;
+        case 'Pharmacy':
+          creds = { email: 'pharmacy.apollo@queueless.local', pass: 'Pharmacy@123' };
+          break;
+        case 'LabTechnician':
+          creds = { email: 'lab.apollo@queueless.local', pass: 'Lab@123' };
+          break;
         case 'Patient':
           creds = { email: 'patient.arun@queueless.local', pass: 'Patient@123' };
           break;

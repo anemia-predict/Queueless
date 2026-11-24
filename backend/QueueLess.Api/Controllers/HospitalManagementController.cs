@@ -188,4 +188,65 @@ public class HospitalManagementController : BaseApiController
             return BadRequest(new { message = ex.Message });
         }
     }
+
+    [HttpGet("staff")]
+    public async Task<IActionResult> GetHospitalStaff()
+    {
+        var hospitalId = await ResolveHospitalIdAsync();
+        var staff = await _hospitals.GetHospitalStaffAsync(hospitalId);
+        return Ok(staff);
+    }
+
+    [HttpPost("staff")]
+    public async Task<IActionResult> CreateHospitalStaff([FromBody] CreateHospitalStaffDto dto)
+    {
+        try
+        {
+            var hospitalId = await ResolveHospitalIdAsync();
+            var created = await _hospitals.CreateHospitalStaffAsync(hospitalId, dto);
+            return StatusCode(201, created);
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpPut("staff/{id}")]
+    public async Task<IActionResult> UpdateHospitalStaff(Guid id, [FromBody] UpdateHospitalStaffDto dto)
+    {
+        try
+        {
+            var hospitalId = await ResolveHospitalIdAsync();
+            var updated = await _hospitals.UpdateHospitalStaffAsync(hospitalId, id, dto);
+            return Ok(updated);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpDelete("staff/{id}")]
+    public async Task<IActionResult> DeleteHospitalStaff(Guid id)
+    {
+        try
+        {
+            var hospitalId = await ResolveHospitalIdAsync();
+            await _hospitals.DeleteHospitalStaffAsync(hospitalId, id);
+            return NoContent();
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
 }

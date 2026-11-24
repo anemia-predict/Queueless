@@ -211,6 +211,7 @@ public class QueueService : IQueueService
         nextBooking.ActualCallTime = now;
         nextBooking.CallTimeoutTime = now.AddMinutes(2);
         nextBooking.UpdatedAt = now;
+        session.CurrentTokenNumber = nextBooking.TokenNumber;
 
         _db.QueueEvents.Add(new QueueEvent
         {
@@ -318,6 +319,7 @@ public class QueueService : IQueueService
         booking.UpdatedAt = DateTime.UtcNow;
 
         booking.QueueSession.CurrentServingBookingId = booking.Id;
+        booking.QueueSession.CurrentTokenNumber = booking.TokenNumber;
         booking.QueueSession.UpdatedAt = DateTime.UtcNow;
 
         _db.QueueEvents.Add(new QueueEvent
@@ -530,12 +532,14 @@ public class QueueService : IQueueService
     public async Task<QueueActionResponseDto> PauseQueueAsync(Guid hospitalId, Guid sessionId, Guid operatorUserId)
     {
         var session = await _db.QueueSessions
+            .Include(qs => qs.Bookings)
             .FirstOrDefaultAsync(qs => qs.Id == sessionId && qs.HospitalId == hospitalId);
 
         if (session == null) throw new KeyNotFoundException("Queue session not found.");
 
+        var now = DateTime.UtcNow;
         session.Status = QueueSessionStatus.Paused;
-        session.UpdatedAt = DateTime.UtcNow;
+        session.UpdatedAt = now;
 
         _db.QueueEvents.Add(new QueueEvent
         {
@@ -543,18 +547,32 @@ public class QueueService : IQueueService
             HospitalId = hospitalId,
             QueueSessionId = session.Id,
             EventType = QueueEventType.Paused,
-            Timestamp = DateTime.UtcNow,
+            Timestamp = now,
             TriggeredByUserId = operatorUserId
         });
 
         await _db.SaveChangesAsync();
 
+        // Broadcast to doctor console group
         await _hub.Clients.Group($"QueueSession_{session.Id}").SendAsync("QueueUpdated", new
         {
             QueueSessionId = session.Id,
             Action = "QUEUE_PAUSED",
-            Status = session.Status
+            Status = session.Status,
+            UpdatedAt = session.UpdatedAt
         });
+
+        // Broadcast to all active patients in this session so their timer freezes immediately
+        foreach (var b in session.Bookings.Where(b => b.Status == BookingStatus.Waiting || b.Status == BookingStatus.Called))
+        {
+            await _hub.Clients.Group($"Patient_{b.PatientUserId}").SendAsync("QueueUpdated", new
+            {
+                QueueSessionId = session.Id,
+                Action = "QUEUE_PAUSED",
+                Status = session.Status,
+                UpdatedAt = session.UpdatedAt
+            });
+        }
 
         return new QueueActionResponseDto
         {
@@ -567,12 +585,31 @@ public class QueueService : IQueueService
     public async Task<QueueActionResponseDto> ResumeQueueAsync(Guid hospitalId, Guid sessionId, Guid operatorUserId)
     {
         var session = await _db.QueueSessions
+            .Include(qs => qs.Bookings)
             .FirstOrDefaultAsync(qs => qs.Id == sessionId && qs.HospitalId == hospitalId);
 
         if (session == null) throw new KeyNotFoundException("Queue session not found.");
 
+        var now = DateTime.UtcNow;
+        // Calculate duration queue was paused to extend the 2-minute call window for called patients
+        var pauseDuration = now - session.UpdatedAt;
+
+        var calledBookings = session.Bookings.Where(b => b.Status == BookingStatus.Called).ToList();
+        foreach (var called in calledBookings)
+        {
+            if (called.ActualCallTime.HasValue)
+            {
+                called.ActualCallTime = called.ActualCallTime.Value.Add(pauseDuration);
+            }
+            if (called.CallTimeoutTime.HasValue)
+            {
+                called.CallTimeoutTime = called.CallTimeoutTime.Value.Add(pauseDuration);
+            }
+            called.UpdatedAt = now;
+        }
+
         session.Status = QueueSessionStatus.Open;
-        session.UpdatedAt = DateTime.UtcNow;
+        session.UpdatedAt = now;
 
         _db.QueueEvents.Add(new QueueEvent
         {
@@ -580,18 +617,32 @@ public class QueueService : IQueueService
             HospitalId = hospitalId,
             QueueSessionId = session.Id,
             EventType = QueueEventType.Resumed,
-            Timestamp = DateTime.UtcNow,
+            Timestamp = now,
             TriggeredByUserId = operatorUserId
         });
 
         await _db.SaveChangesAsync();
 
+        // Broadcast to doctor console group
         await _hub.Clients.Group($"QueueSession_{session.Id}").SendAsync("QueueUpdated", new
         {
             QueueSessionId = session.Id,
             Action = "QUEUE_RESUMED",
-            Status = session.Status
+            Status = session.Status,
+            UpdatedAt = session.UpdatedAt
         });
+
+        // Broadcast to all active patients in this session so their timer resumes immediately
+        foreach (var b in session.Bookings.Where(b => b.Status == BookingStatus.Waiting || b.Status == BookingStatus.Called))
+        {
+            await _hub.Clients.Group($"Patient_{b.PatientUserId}").SendAsync("QueueUpdated", new
+            {
+                QueueSessionId = session.Id,
+                Action = "QUEUE_RESUMED",
+                Status = session.Status,
+                UpdatedAt = session.UpdatedAt
+            });
+        }
 
         return new QueueActionResponseDto
         {
@@ -751,6 +802,8 @@ public class QueueService : IQueueService
         booking.ActualStartTime = DateTime.UtcNow;
         booking.UpdatedAt = DateTime.UtcNow;
         booking.QueueSession.CurrentServingBookingId = booking.Id;
+        booking.QueueSession.CurrentTokenNumber = booking.TokenNumber;
+        booking.QueueSession.UpdatedAt = DateTime.UtcNow;
 
         _db.QueueEvents.Add(new QueueEvent
         {
@@ -817,9 +870,20 @@ public class QueueService : IQueueService
 
         if (session == null) throw new KeyNotFoundException("Queue session not found.");
 
+        // If the queue is paused or closed, do NOT forfeit tokens!
+        if (session.Status == QueueSessionStatus.Paused || session.Status == QueueSessionStatus.Closed)
+        {
+            return new QueueActionResponseDto
+            {
+                Success = true,
+                Message = "Queue is currently paused. Tokens are not forfeited while paused.",
+                Session = await GetQueueSessionDetailsAsync(hospitalId, sessionId)
+            };
+        }
+
         var now = DateTime.UtcNow;
         var expiredBookings = session.Bookings
-            .Where(b => b.Status == BookingStatus.Called && b.ActualCallTime.HasValue && now > b.ActualCallTime.Value.AddMinutes(2))
+            .Where(b => b.Status == BookingStatus.Called && b.ActualCallTime.HasValue && now > (b.CallTimeoutTime ?? b.ActualCallTime.Value.AddMinutes(2)))
             .ToList();
 
         if (expiredBookings.Count == 0)
@@ -984,7 +1048,8 @@ public class QueueService : IQueueService
             WaitingCount = qs.Bookings.Count(b => b.Status == BookingStatus.Waiting || b.Status == BookingStatus.Called),
             CompletedCount = qs.Bookings.Count(b => b.Status == BookingStatus.Completed),
             CurrentServingBooking = servingBooking != null ? MapBookingToDto(servingBooking) : null,
-            WaitingBookings = waitingBookings
+            WaitingBookings = waitingBookings,
+            UpdatedAt = qs.UpdatedAt
         };
     }
 
@@ -1011,7 +1076,9 @@ public class QueueService : IQueueService
             BuildingCheckInTime = b.BuildingCheckInTime,
             IsDoctorRoomCheckedIn = b.IsDoctorRoomCheckedIn,
             DoctorRoomCheckInTime = b.DoctorRoomCheckInTime,
-            CallTimeoutTime = b.CallTimeoutTime
+            CallTimeoutTime = b.CallTimeoutTime,
+            QueueStatus = b.QueueSession?.Status,
+            QueueUpdatedAt = b.QueueSession?.UpdatedAt
         };
     }
 }

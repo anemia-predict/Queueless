@@ -417,6 +417,65 @@ public class HospitalService : IHospitalService
             }
         }
 
+        // Create or update login credentials for this doctor
+        if (!string.IsNullOrWhiteSpace(dto.DoctorEmail))
+        {
+            var email = dto.DoctorEmail.Trim().ToLowerInvariant();
+
+            if (doctor.UserId.HasValue)
+            {
+                var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == doctor.UserId.Value);
+                if (user != null)
+                {
+                    user.Email = email;
+                    if (!string.IsNullOrWhiteSpace(dto.DoctorPassword))
+                    {
+                        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.DoctorPassword);
+                    }
+                    user.UpdatedAt = DateTime.UtcNow;
+                }
+            }
+            else
+            {
+                var existingUser = await _db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == email);
+                if (existingUser != null)
+                {
+                    doctor.UserId = existingUser.Id;
+                    if (!string.IsNullOrWhiteSpace(dto.DoctorPassword))
+                    {
+                        existingUser.PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.DoctorPassword);
+                        existingUser.UpdatedAt = DateTime.UtcNow;
+                    }
+                }
+                else
+                {
+                    var password = !string.IsNullOrWhiteSpace(dto.DoctorPassword) ? dto.DoctorPassword : "Doctor@123";
+                    var newUser = new User
+                    {
+                        Id = Guid.NewGuid(),
+                        Email = email,
+                        PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+                        FullName = doctor.FullName,
+                        Role = UserRoles.Doctor,
+                        IsActive = true,
+                        CreatedAt = DateTime.UtcNow,
+                        UpdatedAt = DateTime.UtcNow
+                    };
+                    _db.Users.Add(newUser);
+                    doctor.UserId = newUser.Id;
+
+                    _db.HospitalMembers.Add(new HospitalMember
+                    {
+                        Id = Guid.NewGuid(),
+                        HospitalId = hospitalId,
+                        UserId = newUser.Id,
+                        RoleInHospital = HospitalMemberRoles.Doctor,
+                        CreatedAt = DateTime.UtcNow
+                    });
+                }
+            }
+        }
+
         await _db.SaveChangesAsync();
 
         return (await GetHospitalDoctorsAsync(hospitalId)).First(d => d.Id == doctor.Id);
@@ -570,6 +629,138 @@ public class HospitalService : IHospitalService
 
         await _db.SaveChangesAsync();
         return MapToDto(hospital, hospital.Departments.Count, hospital.Doctors.Count);
+    }
+
+    public async Task<List<HospitalStaffDto>> GetHospitalStaffAsync(Guid hospitalId)
+    {
+        var members = await _db.HospitalMembers
+            .Include(hm => hm.User)
+            .Include(hm => hm.Hospital)
+            .Where(hm => hm.HospitalId == hospitalId &&
+                        (hm.RoleInHospital == HospitalMemberRoles.Pharmacy || hm.RoleInHospital == HospitalMemberRoles.LabTechnician))
+            .OrderByDescending(hm => hm.CreatedAt)
+            .ToListAsync();
+
+        return members.Select(m => new HospitalStaffDto
+        {
+            Id = m.User.Id,
+            HospitalId = m.HospitalId,
+            HospitalName = m.Hospital.Name,
+            FullName = m.User.FullName,
+            Email = m.User.Email,
+            PhoneNumber = m.User.PhoneNumber,
+            Role = m.RoleInHospital,
+            IsActive = m.User.IsActive,
+            CreatedAt = m.CreatedAt
+        }).ToList();
+    }
+
+    public async Task<HospitalStaffDto> CreateHospitalStaffAsync(Guid hospitalId, CreateHospitalStaffDto dto)
+    {
+        var hospital = await _db.Hospitals.FirstOrDefaultAsync(h => h.Id == hospitalId);
+        if (hospital == null) throw new KeyNotFoundException("Hospital not found.");
+
+        var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
+        var existing = await _db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail);
+        if (existing != null)
+        {
+            throw new InvalidOperationException($"A user with email '{dto.Email}' already exists.");
+        }
+
+        var role = dto.Role.Equals("LabTechnician", StringComparison.OrdinalIgnoreCase)
+            ? UserRoles.LabTechnician
+            : UserRoles.Pharmacy;
+
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            Email = normalizedEmail,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password.Trim(), workFactor: 11),
+            FullName = dto.FullName.Trim(),
+            PhoneNumber = dto.PhoneNumber?.Trim(),
+            Role = role,
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+
+        _db.Users.Add(user);
+
+        var member = new HospitalMember
+        {
+            Id = Guid.NewGuid(),
+            HospitalId = hospitalId,
+            UserId = user.Id,
+            RoleInHospital = role,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _db.HospitalMembers.Add(member);
+        await _db.SaveChangesAsync();
+
+        return new HospitalStaffDto
+        {
+            Id = user.Id,
+            HospitalId = hospital.Id,
+            HospitalName = hospital.Name,
+            FullName = user.FullName,
+            Email = user.Email,
+            PhoneNumber = user.PhoneNumber,
+            Role = role,
+            IsActive = user.IsActive,
+            CreatedAt = member.CreatedAt
+        };
+    }
+
+    public async Task<HospitalStaffDto> UpdateHospitalStaffAsync(Guid hospitalId, Guid staffUserId, UpdateHospitalStaffDto dto)
+    {
+        var member = await _db.HospitalMembers
+            .Include(hm => hm.User)
+            .Include(hm => hm.Hospital)
+            .FirstOrDefaultAsync(hm => hm.HospitalId == hospitalId && hm.UserId == staffUserId);
+
+        if (member == null) throw new KeyNotFoundException("Staff member not found for this hospital.");
+
+        if (!string.IsNullOrWhiteSpace(dto.FullName))
+            member.User.FullName = dto.FullName.Trim();
+
+        if (dto.PhoneNumber != null)
+            member.User.PhoneNumber = dto.PhoneNumber.Trim();
+
+        if (!string.IsNullOrWhiteSpace(dto.Password))
+            member.User.PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password.Trim(), workFactor: 11);
+
+        if (dto.IsActive.HasValue)
+            member.User.IsActive = dto.IsActive.Value;
+
+        member.User.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        return new HospitalStaffDto
+        {
+            Id = member.User.Id,
+            HospitalId = member.HospitalId,
+            HospitalName = member.Hospital.Name,
+            FullName = member.User.FullName,
+            Email = member.User.Email,
+            PhoneNumber = member.User.PhoneNumber,
+            Role = member.RoleInHospital,
+            IsActive = member.User.IsActive,
+            CreatedAt = member.CreatedAt
+        };
+    }
+
+    public async Task DeleteHospitalStaffAsync(Guid hospitalId, Guid staffUserId)
+    {
+        var member = await _db.HospitalMembers
+            .Include(hm => hm.User)
+            .FirstOrDefaultAsync(hm => hm.HospitalId == hospitalId && hm.UserId == staffUserId);
+
+        if (member == null) throw new KeyNotFoundException("Staff member not found for this hospital.");
+
+        _db.HospitalMembers.Remove(member);
+        _db.Users.Remove(member.User);
+        await _db.SaveChangesAsync();
     }
 
     private static HospitalDto MapToDto(Hospital h, int deptCount, int docCount)

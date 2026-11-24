@@ -26,6 +26,7 @@ builder.Services.AddScoped<IAIPredictionService, AIPredictionService>();
 builder.Services.AddScoped<IAnalyticsService, AnalyticsService>();
 builder.Services.AddScoped<IHospitalAiChatService, HospitalAiChatService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
+builder.Services.AddScoped<IMedicalRecordService, MedicalRecordService>();
 builder.Services.AddScoped<DataSeeder>();
 
 // 3. Controllers and JSON Serialization

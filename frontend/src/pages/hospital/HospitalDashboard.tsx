@@ -1,6 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
-import { Hospital, Department, Doctor, DoctorSchedule, QueueSession, HospitalAnalytics, AIModelMetrics } from '../../types';
+import {
+  Hospital,
+  Department,
+  Doctor,
+  DoctorSchedule,
+  QueueSession,
+  HospitalAnalytics,
+  AIModelMetrics,
+  Prescription,
+  MedicalReport,
+  PatientSearchResult,
+  HospitalStaff,
+} from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { Badge } from '../../components/Badge';
 import { StatCard } from '../../components/StatCard';
@@ -9,13 +21,14 @@ import { QRCameraScanner } from '../../components/QRCameraScanner';
 import { HospitalAiFloatingChat } from '../../components/HospitalAiFloatingChat';
 import {
   Building2, Users, Stethoscope, Clock, BrainCircuit, Calendar, BarChart3,
-  Plus, Sparkles, CheckCircle2, AlertCircle, PlayCircle, Layers, QrCode, Search, UserCheck, Camera, Keyboard, X
+  Plus, Sparkles, CheckCircle2, AlertCircle, PlayCircle, Layers, QrCode, Search, UserCheck, Camera, Keyboard, X,
+  Pill, FileText, Upload, Check, Eye, Trash2, Printer, CheckSquare, Activity, FlaskConical, KeyRound, UserPlus, ShieldCheck
 } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, LineChart, Line, Legend } from 'recharts';
 
 export const HospitalDashboard: React.FC = () => {
   const { user } = useAuth();
-  const [tab, setTab] = useState<'overview' | 'departments' | 'doctors' | 'schedules' | 'ai'>('overview');
+  const [tab, setTab] = useState<'overview' | 'departments' | 'doctors' | 'schedules' | 'staff' | 'ai'>('overview');
 
   const [hospital, setHospital] = useState<Hospital | null>(null);
   const [analytics, setAnalytics] = useState<HospitalAnalytics | null>(null);
@@ -45,6 +58,18 @@ export const HospitalDashboard: React.FC = () => {
   const [newQueueDocId, setNewQueueDocId] = useState('');
   const [newQueueDeptId, setNewQueueDeptId] = useState('');
   const [newQueueCapacity, setNewQueueCapacity] = useState(30);
+
+  // Staff Credentials & Roles state (Pharmacy, Lab Techs)
+  const [staffList, setStaffList] = useState<HospitalStaff[]>([]);
+  const [staffLoading, setStaffLoading] = useState(false);
+  const [staffModalOpen, setStaffModalOpen] = useState(false);
+  const [newStaffName, setNewStaffName] = useState('');
+  const [newStaffEmail, setNewStaffEmail] = useState('');
+  const [newStaffPassword, setNewStaffPassword] = useState('');
+  const [newStaffPhone, setNewStaffPhone] = useState('');
+  const [newStaffRole, setNewStaffRole] = useState<'Pharmacy' | 'LabTechnician'>('Pharmacy');
+  const [staffMessage, setStaffMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [staffSearchQuery, setStaffSearchQuery] = useState('');
 
   // Scan / Check-In Modal state
   const [scanModalOpen, setScanModalOpen] = useState(false);
@@ -157,7 +182,7 @@ export const HospitalDashboard: React.FC = () => {
 
   const loadAll = async () => {
     try {
-      const [h, a, depts, docs, scheds, q, ai] = await Promise.all([
+      const [h, a, depts, docs, scheds, q, ai, staff] = await Promise.all([
         api.getMyHospital(),
         api.getHospitalAnalytics().catch(() => null),
         api.getDepartments(),
@@ -165,6 +190,7 @@ export const HospitalDashboard: React.FC = () => {
         api.getSchedules(),
         api.getQueues(),
         api.getHospitalAIMetrics().catch(() => null),
+        api.getHospitalStaff().catch(() => []),
       ]);
       setHospital(h);
       setAnalytics(a);
@@ -173,10 +199,52 @@ export const HospitalDashboard: React.FC = () => {
       setSchedules(scheds);
       setQueues(q);
       setAiMetrics(ai);
+      setStaffList(staff);
     } catch (err) {
       console.error('Failed to load hospital dashboard:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleCreateStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newStaffName.trim() || !newStaffEmail.trim() || !newStaffPassword.trim()) {
+      setStaffMessage({ type: 'error', text: 'Please fill in all required credentials fields.' });
+      return;
+    }
+    setStaffLoading(true);
+    setStaffMessage(null);
+    try {
+      const created = await api.createHospitalStaff({
+        fullName: newStaffName.trim(),
+        email: newStaffEmail.trim(),
+        password: newStaffPassword.trim(),
+        phoneNumber: newStaffPhone.trim() || undefined,
+        role: newStaffRole,
+      });
+      setStaffList((prev) => [created, ...prev]);
+      setStaffModalOpen(false);
+      setNewStaffName('');
+      setNewStaffEmail('');
+      setNewStaffPassword('');
+      setNewStaffPhone('');
+      setStaffMessage({ type: 'success', text: `Access credentials created successfully for ${created.fullName} (${created.role})!` });
+    } catch (err: any) {
+      setStaffMessage({ type: 'error', text: err.response?.data?.message || 'Failed to create staff credentials.' });
+    } finally {
+      setStaffLoading(false);
+    }
+  };
+
+  const handleDeleteStaff = async (id: string, name: string) => {
+    if (!confirm(`Are you sure you want to revoke credentials and portal access for ${name}?`)) return;
+    try {
+      await api.deleteHospitalStaff(id);
+      setStaffList((prev) => prev.filter((s) => s.id !== id));
+      setStaffMessage({ type: 'success', text: `Access revoked for ${name}.` });
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to revoke staff credentials.');
     }
   };
 
@@ -323,12 +391,14 @@ export const HospitalDashboard: React.FC = () => {
         )}
       </div>
 
-      {/* Tabs */}
-      <div className="flex border-b border-slate-200 mb-8 space-x-8 text-sm font-semibold">
+      {/* Modern Tabs Navigation */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200/80 pb-3 mb-8">
         <button
           onClick={() => setTab('overview')}
-          className={`pb-3 transition flex items-center space-x-2 ${
-            tab === 'overview' ? 'border-b-2 border-teal-600 text-teal-600' : 'text-slate-500 hover:text-slate-900'
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+            tab === 'overview'
+              ? 'bg-teal-600 text-white shadow-md shadow-teal-600/20'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
           }`}
         >
           <BarChart3 className="w-4 h-4" />
@@ -336,8 +406,10 @@ export const HospitalDashboard: React.FC = () => {
         </button>
         <button
           onClick={() => setTab('departments')}
-          className={`pb-3 transition flex items-center space-x-2 ${
-            tab === 'departments' ? 'border-b-2 border-teal-600 text-teal-600' : 'text-slate-500 hover:text-slate-900'
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+            tab === 'departments'
+              ? 'bg-teal-600 text-white shadow-md shadow-teal-600/20'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
           }`}
         >
           <Layers className="w-4 h-4" />
@@ -345,8 +417,10 @@ export const HospitalDashboard: React.FC = () => {
         </button>
         <button
           onClick={() => setTab('doctors')}
-          className={`pb-3 transition flex items-center space-x-2 ${
-            tab === 'doctors' ? 'border-b-2 border-teal-600 text-teal-600' : 'text-slate-500 hover:text-slate-900'
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+            tab === 'doctors'
+              ? 'bg-teal-600 text-white shadow-md shadow-teal-600/20'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
           }`}
         >
           <Stethoscope className="w-4 h-4" />
@@ -354,20 +428,35 @@ export const HospitalDashboard: React.FC = () => {
         </button>
         <button
           onClick={() => setTab('schedules')}
-          className={`pb-3 transition flex items-center space-x-2 ${
-            tab === 'schedules' ? 'border-b-2 border-teal-600 text-teal-600' : 'text-slate-500 hover:text-slate-900'
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+            tab === 'schedules'
+              ? 'bg-teal-600 text-white shadow-md shadow-teal-600/20'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
           }`}
         >
           <Calendar className="w-4 h-4" />
           <span>Queues & Schedules ({queues.length})</span>
         </button>
         <button
-          onClick={() => setTab('ai')}
-          className={`pb-3 transition flex items-center space-x-2 ${
-            tab === 'ai' ? 'border-b-2 border-teal-600 text-teal-600' : 'text-slate-500 hover:text-slate-900'
+          onClick={() => setTab('staff')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+            tab === 'staff'
+              ? 'bg-teal-600 text-white shadow-md shadow-teal-600/20'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
           }`}
         >
-          <BrainCircuit className="w-4 h-4 text-teal-600" />
+          <Users className="w-4 h-4" />
+          <span>Staff & Credentials ({staffList.length})</span>
+        </button>
+        <button
+          onClick={() => setTab('ai')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+            tab === 'ai'
+              ? 'bg-teal-600 text-white shadow-md shadow-teal-600/20'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
+        >
+          <BrainCircuit className="w-4 h-4" />
           <span>AI Prediction Engine</span>
         </button>
       </div>
@@ -561,6 +650,247 @@ export const HospitalDashboard: React.FC = () => {
         </div>
       )}
 
+      {/* Tab: Staff Credentials & Roles */}
+      {tab === 'staff' && (() => {
+        const query = staffSearchQuery.toLowerCase().trim();
+        const filteredStaff = staffList.filter(
+          (s) =>
+            s.fullName.toLowerCase().includes(query) ||
+            s.email.toLowerCase().includes(query) ||
+            s.role.toLowerCase().includes(query)
+        );
+        const pharmacyCount = staffList.filter((s) => s.role === 'Pharmacy').length;
+        const labCount = staffList.filter((s) => s.role === 'LabTechnician').length;
+
+        return (
+          <div className="space-y-6">
+            {staffMessage && (
+              <div
+                className={`p-4 rounded-2xl flex items-center gap-3 text-xs font-semibold shadow-sm animate-in fade-in duration-200 ${
+                  staffMessage.type === 'success'
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                    : 'bg-rose-50 text-rose-800 border border-rose-200'
+                }`}
+              >
+                {staffMessage.type === 'success' ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
+                )}
+                <span>{staffMessage.text}</span>
+              </div>
+            )}
+
+            {/* Top Stat Summary Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center gap-4">
+                <div className="w-12 h-12 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-600">
+                  <Users className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="text-2xl font-black text-slate-900">{staffList.length}</div>
+                  <div className="text-xs text-slate-500 font-medium">Total Staff Credentials</div>
+                </div>
+              </div>
+
+              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center gap-4">
+                <div className="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
+                  <Pill className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="text-2xl font-black text-slate-900">{pharmacyCount}</div>
+                  <div className="text-xs text-slate-500 font-medium">Pharmacy Dispensers</div>
+                </div>
+              </div>
+
+              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center gap-4">
+                <div className="w-12 h-12 rounded-xl bg-cyan-50 border border-cyan-100 flex items-center justify-center text-cyan-600">
+                  <FlaskConical className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="text-2xl font-black text-slate-900">{labCount}</div>
+                  <div className="text-xs text-slate-500 font-medium">Diagnostic Lab Techs</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Section Header Banner with Quick Console Links */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-teal-600" />
+                  Staff Access & Portal Credentials
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Authorize pharmacy dispensing personnel and lab technicians. Staff log into dedicated, role-isolated portals.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href="/pharmacy"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-semibold flex items-center gap-1.5 transition shadow-xs"
+                >
+                  <Pill className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Open Pharmacy (/pharmacy)</span>
+                </a>
+                <a
+                  href="/lab"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3 py-2 rounded-xl border border-cyan-200 bg-cyan-50 hover:bg-cyan-100 text-cyan-900 text-xs font-semibold flex items-center gap-1.5 transition shadow-xs"
+                >
+                  <FlaskConical className="w-3.5 h-3.5 text-cyan-600" />
+                  <span>Open Lab (/lab)</span>
+                </a>
+                <button
+                  onClick={() => {
+                    setStaffMessage(null);
+                    setStaffModalOpen(true);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center space-x-1.5 shadow-md shadow-teal-600/20 transition cursor-pointer"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>+ Create Credentials</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Staff Credentials Table with Live Filter */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+              <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
+                <div className="flex items-center gap-2">
+                  <h3 className="font-bold text-slate-900 text-sm">Active Staff Accounts</h3>
+                  <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold">
+                    {filteredStaff.length}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Filter by name, email, or role..."
+                      value={staffSearchQuery}
+                      onChange={(e) => setStaffSearchQuery(e.target.value)}
+                      className="pl-8 pr-3 py-1.5 text-xs bg-white rounded-xl border border-slate-200 focus:outline-none focus:border-teal-500 w-48 sm:w-64"
+                    />
+                  </div>
+                  <button
+                    onClick={loadAll}
+                    className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 rounded-lg text-xs font-semibold transition"
+                    title="Refresh staff"
+                  >
+                    Refresh
+                  </button>
+                </div>
+              </div>
+
+              {filteredStaff.length === 0 ? (
+                <div className="p-12 text-center text-slate-400 space-y-2">
+                  <Users className="w-10 h-10 mx-auto text-slate-300" />
+                  <p className="text-xs font-medium">
+                    {staffSearchQuery ? 'No staff matching filter.' : 'No staff credentials registered yet.'}
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    Click "+ Create Credentials" to add Pharmacy or Lab Technician staff.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50/80 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-200">
+                      <tr>
+                        <th className="py-3 px-4">Staff Member</th>
+                        <th className="py-3 px-4">Role & Access Level</th>
+                        <th className="py-3 px-4">Login Email</th>
+                        <th className="py-3 px-4">Phone Number</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredStaff.map((st) => {
+                        const initials = st.fullName
+                          .split(' ')
+                          .map((n) => n[0])
+                          .slice(0, 2)
+                          .join('')
+                          .toUpperCase();
+                        const isPharmacy = st.role === 'Pharmacy';
+
+                        return (
+                          <tr key={st.id} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="py-3.5 px-4">
+                              <div className="flex items-center gap-3">
+                                <div
+                                  className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs text-white shadow-xs ${
+                                    isPharmacy
+                                      ? 'bg-gradient-to-br from-emerald-500 to-teal-600'
+                                      : 'bg-gradient-to-br from-cyan-500 to-blue-600'
+                                  }`}
+                                >
+                                  {initials || 'ST'}
+                                </div>
+                                <div>
+                                  <div className="font-bold text-slate-900">{st.fullName}</div>
+                                  <div className="text-[10px] text-slate-400 font-mono">
+                                    Added {new Date(st.createdAt).toLocaleDateString()}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              {isPharmacy ? (
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[11px]">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                  <Pill className="h-3 w-3 text-emerald-600" />
+                                  Pharmacy Staff
+                                </span>
+                              ) : st.role === 'LabTechnician' ? (
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-50 text-cyan-800 border border-cyan-200 font-bold text-[11px]">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-500" />
+                                  <FlaskConical className="h-3 w-3 text-cyan-600" />
+                                  Lab Technician
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-semibold text-[11px]">
+                                  {st.role}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 font-mono text-slate-700">{st.email}</td>
+                            <td className="py-3.5 px-4 text-slate-600">{st.phoneNumber || 'N/A'}</td>
+                            <td className="py-3.5 px-4">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                Active
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4 text-right">
+                              <button
+                                onClick={() => handleDeleteStaff(st.id, st.fullName)}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                                title="Revoke access"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Tab: AI Prediction Engine */}
       {tab === 'ai' && (
         <div className="space-y-6">
@@ -640,6 +970,125 @@ export const HospitalDashboard: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Add Staff Credentials Modal (Pharmacy / Lab Technician) */}
+      <Modal isOpen={staffModalOpen} onClose={() => setStaffModalOpen(false)} title="Create Hospital Staff Credentials">
+        <form onSubmit={handleCreateStaff} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Select Staff Role & Access Portal <span className="text-red-500">*</span>
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setNewStaffRole('Pharmacy')}
+                className={`p-3 rounded-xl border text-left transition ${
+                  newStaffRole === 'Pharmacy'
+                    ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500/20'
+                    : 'border-slate-200 bg-white hover:bg-slate-50'
+                }`}
+              >
+                <div className="flex items-center gap-2 mb-1">
+                  <Pill className={`h-4 w-4 ${newStaffRole === 'Pharmacy' ? 'text-emerald-600' : 'text-slate-400'}`} />
+                  <span className="text-xs font-bold text-slate-800">Pharmacy</span>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Access to /pharmacy console to verify tokens and dispense doctor prescriptions.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setNewStaffRole('LabTechnician')}
+                className={`p-3 rounded-xl border text-left transition ${
+                  newStaffRole === 'LabTechnician'
+                    ? 'border-cyan-500 bg-cyan-50 ring-2 ring-cyan-500/20'
+                    : 'border-slate-200 bg-white hover:bg-slate-50'
+                }`}
+              >
+                <div className="flex items-center gap-2 mb-1">
+                  <FlaskConical className={`h-4 w-4 ${newStaffRole === 'LabTechnician' ? 'text-cyan-600' : 'text-slate-400'}`} />
+                  <span className="text-xs font-bold text-slate-800">Lab Technician</span>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Access to /lab console to search patients and upload scan / diagnostic reports.
+                </p>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Staff Full Name <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Sarah Jenkins"
+              value={newStaffName}
+              onChange={(e) => setNewStaffName(e.target.value)}
+              className="w-full p-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:border-teal-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Login Email Address <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="email"
+              required
+              placeholder="e.g. sarah.pharmacy@hospital.com"
+              value={newStaffEmail}
+              onChange={(e) => setNewStaffEmail(e.target.value)}
+              className="w-full p-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:border-teal-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Initial Password <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              placeholder="Minimum 6 characters"
+              value={newStaffPassword}
+              onChange={(e) => setNewStaffPassword(e.target.value)}
+              className="w-full p-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:border-teal-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number (Optional)</label>
+            <input
+              type="tel"
+              placeholder="+91 98765 43210"
+              value={newStaffPhone}
+              onChange={(e) => setNewStaffPhone(e.target.value)}
+              className="w-full p-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:border-teal-500"
+            />
+          </div>
+
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-end space-x-2">
+            <button
+              type="button"
+              onClick={() => setStaffModalOpen(false)}
+              className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={staffLoading || !newStaffName.trim() || !newStaffEmail.trim() || !newStaffPassword.trim()}
+              className="px-5 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-50 rounded-xl shadow-md shadow-teal-600/20"
+            >
+              {staffLoading ? 'Creating Credentials...' : 'Create Credentials'}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Add Department Modal */}
       <Modal isOpen={deptModalOpen} onClose={() => setDeptModalOpen(false)} title="Create New Department">

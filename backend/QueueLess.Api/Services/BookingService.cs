@@ -200,7 +200,9 @@ public class BookingService : IBookingService
             EstimatedServiceTime = booking.EstimatedServiceTime,
             PositionInQueue = session.Bookings.Count(b => (b.Status == BookingStatus.Waiting || b.Status == BookingStatus.Called) && b.TokenNumber < booking.TokenNumber),
             EstimatedWaitMinutes = waitPrediction.PredictedWaitMinutes,
-            PredictionMethod = waitPrediction.PredictionMethod
+            PredictionMethod = waitPrediction.PredictionMethod,
+            QueueStatus = session.Status,
+            QueueUpdatedAt = session.UpdatedAt
         };
 
         // 7. Store Idempotency Record if key provided
@@ -333,7 +335,9 @@ public class BookingService : IBookingService
             BuildingCheckInTime = booking.BuildingCheckInTime,
             IsDoctorRoomCheckedIn = booking.IsDoctorRoomCheckedIn,
             DoctorRoomCheckInTime = booking.DoctorRoomCheckInTime,
-            CallTimeoutTime = booking.CallTimeoutTime
+            CallTimeoutTime = booking.CallTimeoutTime,
+            QueueStatus = booking.QueueSession?.Status,
+            QueueUpdatedAt = booking.QueueSession?.UpdatedAt
         };
     }
 
@@ -392,7 +396,9 @@ public class BookingService : IBookingService
                 BuildingCheckInTime = b.BuildingCheckInTime,
                 IsDoctorRoomCheckedIn = b.IsDoctorRoomCheckedIn,
                 DoctorRoomCheckInTime = b.DoctorRoomCheckInTime,
-                CallTimeoutTime = b.CallTimeoutTime
+                CallTimeoutTime = b.CallTimeoutTime,
+                QueueStatus = b.QueueSession?.Status,
+                QueueUpdatedAt = b.QueueSession?.UpdatedAt
             };
 
             result.Add(dto);
@@ -446,7 +452,9 @@ public class BookingService : IBookingService
             BuildingCheckInTime = b.BuildingCheckInTime,
             IsDoctorRoomCheckedIn = b.IsDoctorRoomCheckedIn,
             DoctorRoomCheckInTime = b.DoctorRoomCheckInTime,
-            CallTimeoutTime = b.CallTimeoutTime
+            CallTimeoutTime = b.CallTimeoutTime,
+            QueueStatus = b.QueueSession?.Status,
+            QueueUpdatedAt = b.QueueSession?.UpdatedAt
         };
     }
 

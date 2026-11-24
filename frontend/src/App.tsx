@@ -10,6 +10,8 @@ import { Register } from './pages/public/Register';
 import { PatientDashboard } from './pages/patient/PatientDashboard';
 import { HospitalDashboard } from './pages/hospital/HospitalDashboard';
 import { DoctorDashboard } from './pages/doctor/DoctorDashboard';
+import { PharmacyDashboard } from './pages/pharmacy/PharmacyDashboard';
+import { LabDashboard } from './pages/lab/LabDashboard';
 import { PlatformDashboard } from './pages/platform-admin/PlatformDashboard';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode; allowedRoles?: string[] }> = ({
@@ -72,6 +74,22 @@ export const AppContent: React.FC = () => {
             element={
               <ProtectedRoute allowedRoles={['Doctor', 'HospitalAdmin', 'PlatformAdmin']}>
                 <DoctorDashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/pharmacy"
+            element={
+              <ProtectedRoute allowedRoles={['Pharmacy', 'HospitalAdmin', 'PlatformAdmin']}>
+                <PharmacyDashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/lab"
+            element={
+              <ProtectedRoute allowedRoles={['LabTechnician', 'HospitalAdmin', 'PlatformAdmin']}>
+                <LabDashboard />
               </ProtectedRoute>
             }
           />

@@ -2,23 +2,64 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
 import { getSignalRConnection, startSignalR } from '../../services/signalr';
-import { Booking } from '../../types';
+import { Booking, Prescription, MedicalReport, PatientUnifiedHistory } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { Badge } from '../../components/Badge';
 import { Modal } from '../../components/Modal';
 import { QRCodeSVG } from 'qrcode.react';
-import { Clock, Activity, AlertCircle, CheckCircle2, XCircle, Search, Sparkles, QrCode, Printer, Building, Stethoscope, Bell, X } from 'lucide-react';
+import {
+  Clock,
+  Activity,
+  AlertCircle,
+  CheckCircle2,
+  XCircle,
+  Search,
+  Sparkles,
+  QrCode,
+  Printer,
+  Building,
+  Stethoscope,
+  Bell,
+  X,
+  Pause,
+  Pill,
+  FileText,
+  Download,
+  Eye,
+  Calendar,
+  ShieldCheck,
+  Check,
+} from 'lucide-react';
 
-const CountdownBadge: React.FC<{ callTime?: string; onExpire?: () => void }> = ({ callTime, onExpire }) => {
-  const [secondsLeft, setSecondsLeft] = useState<number>(() => {
+const CountdownBadge: React.FC<{
+  callTime?: string;
+  isPaused?: boolean;
+  pausedAt?: string;
+  onExpire?: () => void;
+}> = ({ callTime, isPaused, pausedAt, onExpire }) => {
+  const getRemainingSeconds = React.useCallback(() => {
     if (!callTime) return 120;
-    const diff = Math.floor((new Date(callTime).getTime() + 120000 - Date.now()) / 1000);
+    const callMs = new Date(callTime).getTime();
+    if (isPaused) {
+      const pauseMs = pausedAt ? new Date(pausedAt).getTime() : Date.now();
+      const diff = Math.floor((callMs + 120000 - pauseMs) / 1000);
+      return Math.max(0, Math.min(120, diff));
+    }
+    const diff = Math.floor((callMs + 120000 - Date.now()) / 1000);
     return Math.max(0, diff);
-  });
+  }, [callTime, isPaused, pausedAt]);
+
+  const [secondsLeft, setSecondsLeft] = useState<number>(getRemainingSeconds);
 
   useEffect(() => {
+    setSecondsLeft(getRemainingSeconds());
+  }, [getRemainingSeconds]);
+
+  useEffect(() => {
+    if (isPaused) return; // Completely freeze the timer while queue is paused!
+    if (!callTime) return;
+
     const timer = setInterval(() => {
-      if (!callTime) return;
       const diff = Math.floor((new Date(callTime).getTime() + 120000 - Date.now()) / 1000);
       if (diff <= 0) {
         setSecondsLeft(0);
@@ -29,10 +70,28 @@ const CountdownBadge: React.FC<{ callTime?: string; onExpire?: () => void }> = (
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [callTime, onExpire]);
+  }, [callTime, isPaused, onExpire]);
 
   const mins = Math.floor(secondsLeft / 60);
   const secs = secondsLeft % 60;
+  const timeFormatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+  if (isPaused) {
+    return (
+      <div className="p-2.5 rounded-xl text-center font-bold text-xs bg-amber-100 text-amber-950 border-2 border-amber-400 shadow-xs">
+        <div className="flex items-center justify-center space-x-1.5 text-amber-900 font-extrabold">
+          <Pause className="w-4 h-4 shrink-0 text-amber-700 animate-pulse" />
+          <span>Queue Paused by Doctor:</span>
+        </div>
+        <div className="text-xl font-black mt-0.5 tracking-tight text-amber-900">
+          ⏸️ {timeFormatted} (Timer Frozen)
+        </div>
+        <div className="text-[10px] text-amber-800 mt-1 font-semibold">
+          Countdown will resume when the doctor resumes the queue.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`p-2 rounded-xl text-center font-bold text-xs ${
@@ -43,7 +102,7 @@ const CountdownBadge: React.FC<{ callTime?: string; onExpire?: () => void }> = (
         <span>Time to Enter Doctor Room:</span>
       </div>
       <div className="text-xl font-black mt-0.5 tracking-tight">
-        {secondsLeft <= 0 ? '00:00 (Window Expired)' : `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`}
+        {secondsLeft <= 0 ? '00:00 (Window Expired)' : timeFormatted}
       </div>
     </div>
   );
@@ -61,6 +120,24 @@ export const PatientDashboard: React.FC = () => {
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [selectedQrBooking, setSelectedQrBooking] = useState<Booking | null>(null);
   const [liveAlert, setLiveAlert] = useState<{ title: string; message: string } | null>(null);
+
+  // Patient Tab Navigation & Medical History
+  const [patientTab, setPatientTab] = useState<'tokens' | 'history'>('tokens');
+  const [unifiedHistory, setUnifiedHistory] = useState<PatientUnifiedHistory | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [selectedPrescriptionForPrint, setSelectedPrescriptionForPrint] = useState<Prescription | null>(null);
+
+  const fetchMedicalHistory = async () => {
+    setHistoryLoading(true);
+    try {
+      const data = await api.getMyUnifiedHistory();
+      setUnifiedHistory(data);
+    } catch (err) {
+      console.error('Failed to load medical history:', err);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
 
   const fetchBookings = async () => {
     try {
@@ -162,6 +239,15 @@ export const PatientDashboard: React.FC = () => {
     bookings.find((b) => b.status === 'CALLED') ||
     bookings.find((b) => b.status === 'WAITING');
 
+  useEffect(() => {
+    if (activeBooking?.queueSessionId) {
+      const conn = getSignalRConnection();
+      if (conn) {
+        conn.invoke('JoinQueueSession', activeBooking.queueSessionId).catch(() => {});
+      }
+    }
+  }, [activeBooking?.queueSessionId]);
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
       {/* Welcome & Action Header */}
@@ -182,6 +268,46 @@ export const PatientDashboard: React.FC = () => {
           <Search className="w-3.5 h-3.5" />
           <span>Find Hospitals & Book New Token</span>
         </Link>
+      </div>
+
+      {/* Main Patient Navigation Tabs */}
+      <div className="flex space-x-2 border-b border-slate-200 mb-8 overflow-x-auto">
+        <button
+          type="button"
+          onClick={() => setPatientTab('tokens')}
+          className={`pb-3.5 px-4 font-bold text-xs sm:text-sm border-b-2 transition flex items-center space-x-2 shrink-0 cursor-pointer ${
+            patientTab === 'tokens'
+              ? 'border-teal-600 text-teal-600'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Clock className="w-4 h-4" />
+          <span>Live Queue & Active Tokens</span>
+          {activeBooking && (
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setPatientTab('history');
+            fetchMedicalHistory();
+          }}
+          className={`pb-3.5 px-4 font-bold text-xs sm:text-sm border-b-2 transition flex items-center space-x-2 shrink-0 cursor-pointer ${
+            patientTab === 'history'
+              ? 'border-teal-600 text-teal-600'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Pill className="w-4 h-4 text-teal-600" />
+          <span>Medical History & Prescriptions</span>
+          {unifiedHistory && unifiedHistory.prescriptions && unifiedHistory.prescriptions.length > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-teal-100 text-teal-800 text-[10px] font-extrabold">
+              {unifiedHistory.prescriptions.length}
+            </span>
+          )}
+        </button>
       </div>
 
       {/* Real-time Push Alert Banner */}
@@ -205,15 +331,19 @@ export const PatientDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* Active Live Queue Tracker Card */}
+      {patientTab === 'tokens' ? (
+        <>
+          {/* Active Live Queue Tracker Card */}
       {activeBooking ? (
         <div className="bg-white rounded-3xl border border-teal-200/80 p-6 sm:p-8 shadow-lg shadow-teal-600/5 mb-10 relative overflow-hidden">
           <div className="absolute top-0 right-0 transform translate-x-4 -translate-y-4 w-32 h-32 bg-teal-50 rounded-full blur-xl pointer-events-none" />
 
           <div className="flex items-center justify-between pb-6 border-b border-slate-100">
             <div className="flex items-center space-x-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
-              <span className="text-xs font-bold text-teal-700 uppercase tracking-wider">Live Queue Tracker</span>
+              <span className={`w-2.5 h-2.5 rounded-full ${activeBooking.queueStatus === 'PAUSED' ? 'bg-amber-500' : 'bg-emerald-500 animate-ping'}`} />
+              <span className="text-xs font-bold text-teal-700 uppercase tracking-wider">
+                {activeBooking.queueStatus === 'PAUSED' ? 'Queue Paused by Doctor' : 'Live Queue Tracker'}
+              </span>
             </div>
             <Badge status={activeBooking.status} />
           </div>
@@ -371,17 +501,39 @@ export const PatientDashboard: React.FC = () => {
                 </button>
               )}
               {activeBooking.status === 'CALLED' && (
-                <div className="p-3 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-900 text-xs font-semibold text-center space-y-2 shadow-sm">
-                  <div className="text-amber-800 font-black flex items-center justify-center space-x-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
-                    <span>DOCTOR IS CALLING YOUR TOKEN!</span>
+                <div className={`p-3.5 rounded-2xl border-2 text-xs font-semibold text-center space-y-2.5 shadow-sm transition-all ${
+                  activeBooking.queueStatus === 'PAUSED'
+                    ? 'bg-amber-50/90 border-amber-400 text-amber-950'
+                    : 'bg-amber-50 border-amber-300 text-amber-900'
+                }`}>
+                  <div className="font-black flex items-center justify-center space-x-1.5">
+                    {activeBooking.queueStatus === 'PAUSED' ? (
+                      <>
+                        <Pause className="w-4 h-4 text-amber-700 animate-pulse" />
+                        <span className="text-amber-900 font-black">QUEUE PAUSED BY DOCTOR</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
+                        <span className="text-rose-700 font-black">DOCTOR IS CALLING YOUR TOKEN!</span>
+                      </>
+                    )}
                   </div>
-                  <p className="text-[11px] text-amber-700">
-                    Proceed to the doctor consultation room immediately.
+                  <p className="text-[11px] text-amber-800">
+                    {activeBooking.queueStatus === 'PAUSED'
+                      ? 'The doctor has temporarily paused this queue. Your 2-minute arrival timer is frozen and will resume automatically when the doctor resumes the queue.'
+                      : 'Proceed to the doctor consultation room immediately.'}
                   </p>
-                  <CountdownBadge callTime={activeBooking.actualCallTime} onExpire={fetchBookings} />
-                  <p className="text-[10px] text-rose-600 font-bold">
-                    Tokens are forfeited after 2 minutes if room entry is missed.
+                  <CountdownBadge
+                    callTime={activeBooking.actualCallTime}
+                    isPaused={activeBooking.queueStatus === 'PAUSED'}
+                    pausedAt={activeBooking.queueUpdatedAt}
+                    onExpire={fetchBookings}
+                  />
+                  <p className="text-[10px] font-bold text-slate-500">
+                    {activeBooking.queueStatus === 'PAUSED'
+                      ? 'Your token will NOT be forfeited while the queue is paused.'
+                      : 'Tokens are forfeited after 2 minutes if room entry is missed.'}
                   </p>
                 </div>
               )}
@@ -489,6 +641,300 @@ export const PatientDashboard: React.FC = () => {
           </div>
         )}
       </div>
+      </>
+      ) : (
+        /* Medical History & Prescriptions Tab */
+        <div className="space-y-8">
+          {/* Summary Stats */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-xs">
+              <div className="flex items-center space-x-3">
+                <div className="p-3 bg-teal-50 text-teal-700 rounded-xl">
+                  <Pill className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-2xl font-black text-slate-900">
+                    {unifiedHistory?.prescriptions?.length || 0}
+                  </div>
+                  <div className="text-xs text-slate-500 font-medium">Prescriptions Recorded</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-xs">
+              <div className="flex items-center space-x-3">
+                <div className="p-3 bg-emerald-50 text-emerald-700 rounded-xl">
+                  <CheckCircle2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-2xl font-black text-slate-900">
+                    {unifiedHistory?.prescriptions?.filter((p) => p.status === 'DISPENSED').length || 0}
+                  </div>
+                  <div className="text-xs text-slate-500 font-medium">Pharmacy Dispensed</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-xs">
+              <div className="flex items-center space-x-3">
+                <div className="p-3 bg-purple-50 text-purple-700 rounded-xl">
+                  <FileText className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-2xl font-black text-slate-900">
+                    {unifiedHistory?.medicalReports?.length || 0}
+                  </div>
+                  <div className="text-xs text-slate-500 font-medium">Diagnostic Scans & Reports</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Prescriptions Section */}
+          <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm">
+            <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-slate-900 text-base">Prescription History & Active Medications</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Chronological list of all prescriptions issued by doctors across all hospitals
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={fetchMedicalHistory}
+                disabled={historyLoading}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer"
+              >
+                {historyLoading ? 'Refreshing...' : 'Refresh Records'}
+              </button>
+            </div>
+
+            {historyLoading ? (
+              <div className="p-12 text-center text-xs text-slate-400">
+                <div className="w-6 h-6 border-2 border-teal-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+                Loading medical history records...
+              </div>
+            ) : !unifiedHistory || unifiedHistory.prescriptions.length === 0 ? (
+              <div className="p-10 text-center text-slate-400 text-xs">
+                <Pill className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+                No prescriptions on record yet. Prescriptions will appear here once doctors complete your consultations.
+              </div>
+            ) : (
+              <div className="p-6 space-y-6">
+                {unifiedHistory.prescriptions.map((prescription) => (
+                  <div
+                    key={prescription.id}
+                    className="p-5 border border-slate-200/90 rounded-2xl shadow-xs bg-gradient-to-b from-white to-slate-50/50 space-y-4"
+                  >
+                    {/* Header: Hospital, Doctor, Date, Status */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                      <div>
+                        <div className="flex items-center space-x-2">
+                          <span className="font-extrabold text-sm text-slate-900">{prescription.hospitalName}</span>
+                          {prescription.hospitalCity && (
+                            <span className="text-xs text-slate-400">({prescription.hospitalCity})</span>
+                          )}
+                          <span className="px-2 py-0.5 bg-teal-50 text-teal-800 text-[11px] font-bold rounded-md">
+                            {prescription.departmentName}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-600 mt-1">
+                          Consulting Doctor: <strong className="text-slate-800">{prescription.doctorName}</strong>
+                          {prescription.doctorSpecialization && ` (${prescription.doctorSpecialization})`}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {/* Date Tag */}
+                        <div className="flex items-center space-x-1.5 px-3 py-1 bg-slate-100 rounded-lg text-xs font-bold text-slate-700">
+                          <Calendar className="w-3.5 h-3.5 text-teal-600" />
+                          <span>
+                            {new Date(prescription.prescribedAt).toLocaleDateString(undefined, {
+                              year: 'numeric',
+                              month: 'short',
+                              day: 'numeric',
+                            })}
+                          </span>
+                        </div>
+
+                        {/* Status Tag */}
+                        <span
+                          className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center space-x-1 ${
+                            prescription.status === 'DISPENSED'
+                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                              : 'bg-amber-100 text-amber-800 border border-amber-200'
+                          }`}
+                        >
+                          {prescription.status === 'DISPENSED' ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-700" />
+                              <span>Dispensed</span>
+                            </>
+                          ) : (
+                            <>
+                              <Clock className="w-3.5 h-3.5 text-amber-700" />
+                              <span>Ready for Pharmacy Pickup</span>
+                            </>
+                          )}
+                        </span>
+
+                        {/* Print / View Pass */}
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPrescriptionForPrint(prescription)}
+                          className="px-3 py-1 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold text-xs rounded-lg transition flex items-center space-x-1 cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5 text-teal-600" />
+                          <span>Print E-Rx</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Diagnosis & Advice */}
+                    {(prescription.diagnosis || prescription.clinicalNotes) && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                        {prescription.diagnosis && (
+                          <div className="p-3 bg-teal-50/70 border border-teal-100 rounded-xl">
+                            <span className="font-bold text-teal-900 block mb-0.5">Clinical Diagnosis:</span>
+                            <span className="text-teal-800">{prescription.diagnosis}</span>
+                          </div>
+                        )}
+                        {prescription.clinicalNotes && (
+                          <div className="p-3 bg-slate-100/70 border border-slate-200 rounded-xl">
+                            <span className="font-bold text-slate-800 block mb-0.5">Doctor's Advice:</span>
+                            <span className="text-slate-700">{prescription.clinicalNotes}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Medicines Table */}
+                    {prescription.medicines && prescription.medicines.length > 0 && (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs border border-slate-200 rounded-xl overflow-hidden">
+                          <thead className="bg-slate-100/80 text-slate-600 uppercase tracking-wider font-semibold text-[11px]">
+                            <tr>
+                              <th className="py-2.5 px-3">Medicine</th>
+                              <th className="py-2.5 px-3">Dosage</th>
+                              <th className="py-2.5 px-3">Schedule</th>
+                              <th className="py-2.5 px-3">Duration</th>
+                              <th className="py-2.5 px-3">Instructions</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 bg-white">
+                            {prescription.medicines.map((item, idx) => (
+                              <tr key={idx} className="hover:bg-slate-50">
+                                <td className="py-2.5 px-3 font-bold text-slate-900">{item.medicineName}</td>
+                                <td className="py-2.5 px-3 text-slate-600">{item.dosage || '-'}</td>
+                                <td className="py-2.5 px-3 font-semibold text-teal-700">{item.frequency || '-'}</td>
+                                <td className="py-2.5 px-3 text-slate-600">{item.duration || '-'}</td>
+                                <td className="py-2.5 px-3 text-slate-500 italic">{item.instructions || '-'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {/* Pharmacy Dispense Note */}
+                    {prescription.status === 'DISPENSED' && prescription.dispensedAt && (
+                      <div className="text-[11px] text-emerald-800 bg-emerald-50/80 border border-emerald-100 p-2.5 rounded-xl flex items-center justify-between">
+                        <span>
+                          ✅ Dispensed by Hospital Pharmacy on {new Date(prescription.dispensedAt).toLocaleString()}
+                          {prescription.dispensedByName && ` (Pharmacist: ${prescription.dispensedByName})`}
+                        </span>
+                        {prescription.pharmacistNotes && (
+                          <span className="italic">"{prescription.pharmacistNotes}"</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Diagnostic Scans & Lab Reports Section */}
+          <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm">
+            <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-slate-900 text-base">Diagnostic Scans & Medical Reports</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  X-Rays, MRIs, CT Scans, and Blood Test reports uploaded by hospitals
+                </p>
+              </div>
+              <span className="text-xs font-semibold px-2.5 py-1 bg-teal-50 text-teal-800 rounded-lg">
+                {unifiedHistory?.medicalReports?.length || 0} Reports
+              </span>
+            </div>
+
+            {!unifiedHistory || unifiedHistory.medicalReports.length === 0 ? (
+              <div className="p-10 text-center text-slate-400 text-xs">
+                <FileText className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+                No diagnostic scan reports uploaded yet. Reports uploaded by hospital diagnostic labs will appear here.
+              </div>
+            ) : (
+              <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+                {unifiedHistory.medicalReports.map((report) => (
+                  <div
+                    key={report.id}
+                    className="p-4 border border-slate-200 rounded-2xl shadow-xs bg-slate-50/50 space-y-3 flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="px-2 py-0.5 text-[10px] font-bold bg-teal-100 text-teal-800 rounded">
+                            {report.reportType}
+                          </span>
+                          <h4 className="font-extrabold text-sm text-slate-900 mt-1">{report.reportTitle}</h4>
+                        </div>
+                        <span className="text-[11px] font-semibold text-slate-500 shrink-0">
+                          {new Date(report.reportDate).toLocaleDateString(undefined, {
+                            month: 'short',
+                            day: 'numeric',
+                            year: 'numeric',
+                          })}
+                        </span>
+                      </div>
+
+                      <div className="text-xs text-slate-600 mt-1">
+                        Hospital: <strong className="text-slate-800">{report.hospitalName}</strong>
+                      </div>
+
+                      {report.clinicalFindings && (
+                        <p className="mt-2 text-xs text-slate-700 bg-white p-2.5 rounded-xl border border-slate-200">
+                          <span className="font-bold text-slate-800">Findings: </span>
+                          {report.clinicalFindings}
+                        </p>
+                      )}
+                    </div>
+
+                    {report.fileBase64 && (
+                      <div className="pt-2 border-t border-slate-200 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const win = window.open();
+                            if (win) {
+                              win.document.write(
+                                `<html><head><title>${report.reportTitle}</title></head><body style="margin:0;display:flex;justify-content:center;align-items:center;background:#0f172a;"><img src="${report.fileBase64}" style="max-width:95vw;max-height:95vh;object-fit:contain;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,0.6);" /></body></html>`
+                              );
+                            }
+                          }}
+                          className="px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 font-bold text-xs rounded-xl shadow-xs transition flex items-center space-x-1.5 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-teal-600" />
+                          <span>View Document</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Digital QR Token Pass Modal */}
       <Modal
@@ -562,6 +1008,161 @@ export const PatientDashboard: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSelectedQrBooking(null)}
+                className="flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs transition shadow-md shadow-teal-600/20 flex items-center justify-center space-x-1.5 cursor-pointer"
+              >
+                <X className="w-4 h-4 stroke-[2.5]" />
+                <span>Close</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+      {/* Official Digital E-Prescription Printable Modal */}
+      <Modal
+        isOpen={!!selectedPrescriptionForPrint}
+        onClose={() => setSelectedPrescriptionForPrint(null)}
+        title="Official Digital E-Prescription"
+      >
+        {selectedPrescriptionForPrint && (
+          <div className="space-y-4 text-xs">
+            {/* Printable Prescription Card */}
+            <div className="p-6 bg-white border border-slate-300 rounded-2xl shadow-sm space-y-4 print:p-0 print:border-none">
+              {/* Hospital Letterhead Header */}
+              <div className="flex items-start justify-between border-b-2 border-slate-900 pb-3">
+                <div>
+                  <h2 className="text-lg font-black text-slate-900 tracking-tight">
+                    {selectedPrescriptionForPrint.hospitalName}
+                  </h2>
+                  <p className="text-[11px] text-slate-600">
+                    Department of {selectedPrescriptionForPrint.departmentName}
+                    {selectedPrescriptionForPrint.hospitalCity && ` • ${selectedPrescriptionForPrint.hospitalCity}`}
+                  </p>
+                  <div className="mt-1 text-[11px] font-bold text-teal-800">
+                    Consulting Doctor: {selectedPrescriptionForPrint.doctorName}
+                    {selectedPrescriptionForPrint.doctorSpecialization && ` (${selectedPrescriptionForPrint.doctorSpecialization})`}
+                  </div>
+                </div>
+
+                <div className="text-right">
+                  <div className="text-2xl font-black text-teal-600">
+                    Token #{selectedPrescriptionForPrint.tokenNumber}
+                  </div>
+                  <div className="text-[11px] text-slate-500 font-semibold">
+                    Date: {new Date(selectedPrescriptionForPrint.prescribedAt).toLocaleDateString(undefined, {
+                      year: 'numeric',
+                      month: 'long',
+                      day: 'numeric',
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Patient Information Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 bg-slate-50 rounded-xl text-[11px]">
+                <div>
+                  <span className="text-slate-500 block">Patient Name:</span>
+                  <strong className="text-slate-900">{selectedPrescriptionForPrint.patientName}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Contact Phone:</span>
+                  <strong className="text-slate-900">{selectedPrescriptionForPrint.patientPhone || 'N/A'}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Rx Status:</span>
+                  <strong className={selectedPrescriptionForPrint.status === 'DISPENSED' ? 'text-emerald-700' : 'text-amber-700'}>
+                    {selectedPrescriptionForPrint.status}
+                  </strong>
+                </div>
+              </div>
+
+              {/* Clinical Diagnosis */}
+              {selectedPrescriptionForPrint.diagnosis && (
+                <div className="p-3 bg-teal-50/60 border border-teal-200/80 rounded-xl">
+                  <span className="font-bold text-teal-900 text-xs block mb-0.5">Clinical Diagnosis:</span>
+                  <span className="text-slate-800">{selectedPrescriptionForPrint.diagnosis}</span>
+                </div>
+              )}
+
+              {/* Rx Medicines List */}
+              <div className="space-y-2">
+                <div className="text-sm font-black text-slate-900 flex items-center space-x-1.5">
+                  <span className="text-teal-700 font-serif italic text-base">Rx</span>
+                  <span className="text-xs uppercase tracking-wider text-slate-600">Prescribed Medications</span>
+                </div>
+
+                <table className="w-full text-left text-xs border border-slate-200 rounded-xl overflow-hidden">
+                  <thead className="bg-slate-100 text-slate-700 font-semibold text-[11px]">
+                    <tr>
+                      <th className="py-2 px-3">#</th>
+                      <th className="py-2 px-3">Medicine & Strength</th>
+                      <th className="py-2 px-3">Dosage</th>
+                      <th className="py-2 px-3">Schedule</th>
+                      <th className="py-2 px-3">Duration</th>
+                      <th className="py-2 px-3">Instructions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {selectedPrescriptionForPrint.medicines?.map((m, i) => (
+                      <tr key={i} className="hover:bg-slate-50">
+                        <td className="py-2 px-3 text-slate-400 font-bold">{i + 1}</td>
+                        <td className="py-2 px-3 font-bold text-slate-900">{m.medicineName}</td>
+                        <td className="py-2 px-3 text-slate-700">{m.dosage || '-'}</td>
+                        <td className="py-2 px-3 font-semibold text-teal-700">{m.frequency || '-'}</td>
+                        <td className="py-2 px-3 text-slate-700">{m.duration || '-'}</td>
+                        <td className="py-2 px-3 text-slate-600 italic">{m.instructions || '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Advice */}
+              {selectedPrescriptionForPrint.clinicalNotes && (
+                <div className="text-xs text-slate-700 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                  <strong className="text-slate-900 block mb-0.5">Doctor's Advice:</strong>
+                  {selectedPrescriptionForPrint.clinicalNotes}
+                </div>
+              )}
+
+              {/* Pharmacy QR & Verification Footer */}
+              <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
+                <div className="flex items-center space-x-3">
+                  <QRCodeSVG
+                    value={JSON.stringify({
+                      prescriptionId: selectedPrescriptionForPrint.id,
+                      hospitalId: selectedPrescriptionForPrint.hospitalId,
+                      tokenNumber: selectedPrescriptionForPrint.tokenNumber,
+                    })}
+                    size={72}
+                    level="M"
+                    includeMargin={false}
+                  />
+                  <div className="text-[10px] text-slate-500">
+                    <span className="font-bold text-slate-700 block">Pharmacy Scan QR Code</span>
+                    Show this QR or Token #{selectedPrescriptionForPrint.tokenNumber} to the hospital pharmacy to dispense medicines.
+                  </div>
+                </div>
+
+                <div className="text-right text-[11px] text-slate-600">
+                  <div className="border-t border-slate-400 w-36 mb-1" />
+                  <span>Authorized Doctor Signature</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Buttons */}
+            <div className="pt-2 flex gap-3">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs flex items-center justify-center space-x-1.5 transition cursor-pointer"
+              >
+                <Printer className="w-4 h-4 text-teal-600" />
+                <span>Print Official Prescription</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedPrescriptionForPrint(null)}
                 className="flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs transition shadow-md shadow-teal-600/20 flex items-center justify-center space-x-1.5 cursor-pointer"
               >
                 <X className="w-4 h-4 stroke-[2.5]" />

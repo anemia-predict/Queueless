@@ -75,3 +75,49 @@ public class HospitalStatusDecisionDto
     [MaxLength(500)]
     public string? Reason { get; set; }
 }
+
+public class HospitalStaffDto
+{
+    public Guid Id { get; set; }
+    public Guid HospitalId { get; set; }
+    public string HospitalName { get; set; } = string.Empty;
+    public string FullName { get; set; } = string.Empty;
+    public string Email { get; set; } = string.Empty;
+    public string? PhoneNumber { get; set; }
+    public string Role { get; set; } = string.Empty; // "Pharmacy" or "LabTechnician"
+    public bool IsActive { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+public class CreateHospitalStaffDto
+{
+    [Required]
+    [MaxLength(150)]
+    public string FullName { get; set; } = string.Empty;
+
+    [Required, EmailAddress, MaxLength(150)]
+    public string Email { get; set; } = string.Empty;
+
+    [Required, MinLength(6)]
+    public string Password { get; set; } = string.Empty;
+
+    [MaxLength(20)]
+    public string? PhoneNumber { get; set; }
+
+    [Required]
+    public string Role { get; set; } = "Pharmacy"; // "Pharmacy" or "LabTechnician"
+}
+
+public class UpdateHospitalStaffDto
+{
+    [MaxLength(150)]
+    public string? FullName { get; set; }
+
+    [MaxLength(20)]
+    public string? PhoneNumber { get; set; }
+
+    [MinLength(6)]
+    public string? Password { get; set; }
+
+    public bool? IsActive { get; set; }
+}

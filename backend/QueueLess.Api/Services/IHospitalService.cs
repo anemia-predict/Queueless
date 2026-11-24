@@ -34,4 +34,10 @@ public interface IHospitalService
     Task<HospitalDto> ApproveHospitalAsync(Guid hospitalId);
     Task<HospitalDto> RejectHospitalAsync(Guid hospitalId, string? reason);
     Task<HospitalDto> SuspendHospitalAsync(Guid hospitalId, string? reason);
+
+    // Staff & Role Management (Pharmacy, Lab Technician)
+    Task<List<HospitalStaffDto>> GetHospitalStaffAsync(Guid hospitalId);
+    Task<HospitalStaffDto> CreateHospitalStaffAsync(Guid hospitalId, CreateHospitalStaffDto dto);
+    Task<HospitalStaffDto> UpdateHospitalStaffAsync(Guid hospitalId, Guid staffUserId, UpdateHospitalStaffDto dto);
+    Task DeleteHospitalStaffAsync(Guid hospitalId, Guid staffUserId);
 }

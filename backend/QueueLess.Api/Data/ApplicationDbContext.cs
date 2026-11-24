@@ -26,6 +26,8 @@ public class ApplicationDbContext : DbContext
     public DbSet<MLModelVersion> MLModelVersions => Set<MLModelVersion>();
     public DbSet<MLPrediction> MLPredictions => Set<MLPrediction>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+    public DbSet<Prescription> Prescriptions => Set<Prescription>();
+    public DbSet<PatientMedicalReport> PatientMedicalReports => Set<PatientMedicalReport>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -284,6 +286,70 @@ public class ApplicationDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(i => i.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Prescription
+        modelBuilder.Entity<Prescription>(entity =>
+        {
+            entity.HasIndex(p => p.PatientUserId);
+            entity.HasIndex(p => new { p.HospitalId, p.TokenNumber });
+            entity.HasIndex(p => p.BookingId);
+            entity.HasIndex(p => p.PrescribedAt);
+            entity.HasIndex(p => p.Status);
+
+            entity.HasOne(p => p.Hospital)
+                .WithMany()
+                .HasForeignKey(p => p.HospitalId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(p => p.Patient)
+                .WithMany(u => u.Prescriptions)
+                .HasForeignKey(p => p.PatientUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(p => p.Doctor)
+                .WithMany()
+                .HasForeignKey(p => p.DoctorId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(p => p.Department)
+                .WithMany()
+                .HasForeignKey(p => p.DepartmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(p => p.Booking)
+                .WithMany()
+                .HasForeignKey(p => p.BookingId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(p => p.DispensedByUser)
+                .WithMany()
+                .HasForeignKey(p => p.DispensedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // PatientMedicalReport
+        modelBuilder.Entity<PatientMedicalReport>(entity =>
+        {
+            entity.HasIndex(r => r.PatientUserId);
+            entity.HasIndex(r => r.HospitalId);
+            entity.HasIndex(r => r.ReportDate);
+            entity.HasIndex(r => r.ReportType);
+
+            entity.HasOne(r => r.Hospital)
+                .WithMany()
+                .HasForeignKey(r => r.HospitalId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(r => r.Patient)
+                .WithMany(u => u.MedicalReports)
+                .HasForeignKey(r => r.PatientUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(r => r.UploadedByUser)
+                .WithMany()
+                .HasForeignKey(r => r.UploadedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

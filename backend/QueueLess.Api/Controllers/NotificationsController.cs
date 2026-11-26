@@ -30,4 +30,12 @@ public class NotificationsController : BaseApiController
         var success = await _notifications.MarkAsReadAsync(id, userId);
         return Ok(new { success });
     }
+
+    [HttpPost("read-all")]
+    public async Task<IActionResult> MarkAllRead()
+    {
+        var userId = GetUserId();
+        var count = await _notifications.MarkAllAsReadAsync(userId);
+        return Ok(new { success = true, markedCount = count });
+    }
 }

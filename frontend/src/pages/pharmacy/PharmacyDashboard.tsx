@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { Prescription } from '../../types';
 import { Modal } from '../../components/Modal';
 import { QRCameraScanner } from '../../components/QRCameraScanner';
+import { startSignalR, getSignalRConnection } from '../../services/signalr';
 import {
   Pill,
   Search,
@@ -30,6 +31,33 @@ export const PharmacyDashboard: React.FC = () => {
   const [dispenseLoading, setDispenseLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [recentDispensations, setRecentDispensations] = useState<Prescription[]>([]);
+
+  useEffect(() => {
+    let conn: any;
+    startSignalR().then((c) => {
+      conn = c;
+      if (user?.hospitalId) {
+        conn.invoke('JoinHospitalChannel', user.hospitalId).catch(() => {});
+      }
+      conn.on('PrescriptionIssued', (data: any) => {
+        if (data.tokenNumber && String(data.tokenNumber) === tokenInput.trim()) {
+          handleSearch(data.tokenNumber);
+        }
+      });
+      conn.on('QueueUpdated', () => {
+        if (tokenInput.trim() && !isNaN(parseInt(tokenInput, 10))) {
+          handleSearch();
+        }
+      });
+    });
+
+    return () => {
+      if (conn) {
+        conn.off('PrescriptionIssued');
+        conn.off('QueueUpdated');
+      }
+    };
+  }, [user?.hospitalId, tokenInput]);
 
   const handleSearch = async (tokenNum?: number) => {
     const num = tokenNum ?? parseInt(tokenInput, 10);
@@ -233,7 +261,7 @@ export const PharmacyDashboard: React.FC = () => {
             </div>
           )}
 
-          {/* Medicines Table */}
+          {/* Medicines List */}
           <div className="space-y-3">
             <div className="flex items-center space-x-2">
               <Pill className="w-4 h-4 text-emerald-600" />
@@ -242,7 +270,40 @@ export const PharmacyDashboard: React.FC = () => {
               </h3>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Mobile Card View for Medications */}
+            <div className="block sm:hidden space-y-2.5">
+              {activePrescription.medicines.map((item, idx) => (
+                <div key={idx} className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-extrabold text-sm text-slate-900">{item.medicineName}</span>
+                    <span className="text-[10px] font-black text-slate-400 bg-white px-2 py-0.5 rounded border border-slate-200">
+                      #{idx + 1}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs text-slate-600 pt-1 border-t border-slate-200/60">
+                    <div>
+                      <span className="text-[10px] text-slate-400 uppercase font-bold block">Dosage</span>
+                      <span className="font-semibold text-slate-800">{item.dosage || '-'}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-400 uppercase font-bold block">Schedule</span>
+                      <span className="font-bold text-emerald-700">{item.frequency || '-'}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-400 uppercase font-bold block">Duration</span>
+                      <span className="font-semibold text-slate-800">{item.duration || '-'}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-400 uppercase font-bold block">Instructions</span>
+                      <span className="italic text-slate-600">{item.instructions || '-'}</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table View */}
+            <div className="hidden sm:block overflow-x-auto">
               <table className="w-full text-left text-xs border border-slate-200 rounded-2xl overflow-hidden">
                 <thead className="bg-slate-100 text-slate-700 font-semibold uppercase tracking-wider text-[11px]">
                   <tr>
@@ -310,6 +371,61 @@ export const PharmacyDashboard: React.FC = () => {
                 )}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Recent Dispensations Table */}
+      {recentDispensations.length > 0 && (
+        <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm p-6 sm:p-8 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-wide">
+                Recent Dispensations Completed Today
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">Audit log of fulfilled prescriptions during this shift</p>
+            </div>
+            <span className="text-xs font-bold px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-lg">
+              {recentDispensations.length} Dispensed
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border border-slate-200 rounded-2xl overflow-hidden">
+              <thead className="bg-slate-100 text-slate-700 font-semibold uppercase tracking-wider text-[11px]">
+                <tr>
+                  <th className="py-3 px-4">Token</th>
+                  <th className="py-3 px-4">Patient</th>
+                  <th className="py-3 px-4">Doctor</th>
+                  <th className="py-3 px-4">Medicines</th>
+                  <th className="py-3 px-4">Dispensed Time</th>
+                  <th className="py-3 px-4">Pharmacist Notes</th>
+                  <th className="py-3 px-4 text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {recentDispensations.map((item) => (
+                  <tr key={item.id} className="hover:bg-slate-50">
+                    <td className="py-3 px-4 font-black text-emerald-700">#{item.tokenNumber}</td>
+                    <td className="py-3 px-4 font-bold text-slate-900">{item.patientName}</td>
+                    <td className="py-3 px-4 text-slate-600">{item.doctorName}</td>
+                    <td className="py-3 px-4 text-slate-600">
+                      {item.medicines?.map((m) => m.medicineName).join(', ') || '-'}
+                    </td>
+                    <td className="py-3 px-4 text-slate-500">
+                      {item.dispensedAt ? new Date(item.dispensedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-'}
+                    </td>
+                    <td className="py-3 px-4 text-slate-500 italic">{item.pharmacistNotes || '-'}</td>
+                    <td className="py-3 px-4 text-center">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                        <Check className="w-3 h-3 text-emerald-700" />
+                        <span>Dispensed</span>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

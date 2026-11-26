@@ -56,7 +56,7 @@ export const AppContent: React.FC = () => {
           <Route
             path="/patient"
             element={
-              <ProtectedRoute allowedRoles={['Patient', 'PlatformAdmin', 'HospitalAdmin']}>
+              <ProtectedRoute allowedRoles={['Patient', 'PlatformAdmin']}>
                 <PatientDashboard />
               </ProtectedRoute>
             }
@@ -72,7 +72,7 @@ export const AppContent: React.FC = () => {
           <Route
             path="/doctor"
             element={
-              <ProtectedRoute allowedRoles={['Doctor', 'HospitalAdmin', 'PlatformAdmin']}>
+              <ProtectedRoute allowedRoles={['Doctor', 'PlatformAdmin']}>
                 <DoctorDashboard />
               </ProtectedRoute>
             }
@@ -80,7 +80,7 @@ export const AppContent: React.FC = () => {
           <Route
             path="/pharmacy"
             element={
-              <ProtectedRoute allowedRoles={['Pharmacy', 'HospitalAdmin', 'PlatformAdmin']}>
+              <ProtectedRoute allowedRoles={['Pharmacy', 'PlatformAdmin']}>
                 <PharmacyDashboard />
               </ProtectedRoute>
             }
@@ -88,7 +88,7 @@ export const AppContent: React.FC = () => {
           <Route
             path="/lab"
             element={
-              <ProtectedRoute allowedRoles={['LabTechnician', 'HospitalAdmin', 'PlatformAdmin']}>
+              <ProtectedRoute allowedRoles={['LabTechnician', 'PlatformAdmin']}>
                 <LabDashboard />
               </ProtectedRoute>
             }

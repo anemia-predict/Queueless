@@ -27,6 +27,17 @@ public class MedicalRecordService : IMedicalRecordService
         if (booking == null)
             throw new KeyNotFoundException("Booking not found.");
 
+        if (booking.Status == BookingStatus.NoShow || booking.Status == BookingStatus.Cancelled)
+        {
+            throw new InvalidOperationException($"Cannot issue prescription: Token #{booking.TokenNumber} is marked as {booking.Status}. Prescriptions can only be given to active consulting or attended patients.");
+        }
+
+        var existingPrescription = await _db.Prescriptions.FirstOrDefaultAsync(p => p.BookingId == booking.Id);
+        if (existingPrescription != null)
+        {
+            throw new InvalidOperationException($"A prescription has already been issued for Token #{booking.TokenNumber}.");
+        }
+
         var doctor = await _db.Doctors.FirstOrDefaultAsync(d => d.Id == booking.DoctorId || d.UserId == doctorUserId);
         var doctorId = doctor?.Id ?? booking.DoctorId;
 

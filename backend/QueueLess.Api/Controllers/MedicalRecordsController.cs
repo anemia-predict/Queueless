@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using QueueLess.Api.DTOs;
+using QueueLess.Api.Models;
 using QueueLess.Api.Services;
 
 namespace QueueLess.Api.Controllers;
@@ -19,7 +20,7 @@ public class MedicalRecordsController : BaseApiController
     /// Doctor creates a prescription upon or during patient consultation.
     /// </summary>
     [HttpPost("prescriptions")]
-    [Authorize]
+    [Authorize(Roles = $"{UserRoles.Doctor},{UserRoles.PlatformAdmin}")]
     public async Task<IActionResult> CreatePrescription([FromBody] CreatePrescriptionDto dto)
     {
         try
@@ -123,7 +124,7 @@ public class MedicalRecordsController : BaseApiController
     /// Hospital pharmacy marks prescription medicines as dispensed.
     /// </summary>
     [HttpPost("prescriptions/{prescriptionId}/dispense")]
-    [Authorize]
+    [Authorize(Roles = $"{UserRoles.Pharmacy},{UserRoles.PlatformAdmin}")]
     public async Task<IActionResult> DispensePrescription(Guid prescriptionId, [FromBody] DispensePrescriptionDto dto)
     {
         try
@@ -143,10 +144,10 @@ public class MedicalRecordsController : BaseApiController
     }
 
     /// <summary>
-    /// Hospital staff uploads diagnostic / scan report (X-Ray, MRI, Blood test) for a patient.
+    /// Diagnostic Lab staff uploads diagnostic / scan report (X-Ray, MRI, Blood test) for a patient.
     /// </summary>
     [HttpPost("reports")]
-    [Authorize]
+    [Authorize(Roles = $"{UserRoles.LabTechnician},{UserRoles.PlatformAdmin}")]
     public async Task<IActionResult> UploadReport([FromBody] UploadMedicalReportDto dto)
     {
         try

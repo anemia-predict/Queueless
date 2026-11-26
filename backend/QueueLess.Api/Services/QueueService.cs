@@ -154,47 +154,11 @@ public class QueueService : IQueueService
                 expired.Id);
         }
 
-        // Step 2: Skip / forfeit any waiting booking whose estimated service time passed without building check-in
-        var candidates = session.Bookings
+        // Step 2: Retrieve the next eligible waiting booking in sequential token order
+        var nextBooking = session.Bookings
             .Where(b => b.Status == BookingStatus.Waiting)
             .OrderBy(b => b.TokenNumber)
-            .ToList();
-
-        Booking? nextBooking = null;
-        foreach (var candidate in candidates)
-        {
-            // If patient hasn't checked into the building and estimated service time has passed by more than 3 minutes
-            if (!candidate.IsBuildingCheckedIn && candidate.EstimatedServiceTime.HasValue && now > candidate.EstimatedServiceTime.Value.AddMinutes(3))
-            {
-                candidate.Status = BookingStatus.NoShow;
-                candidate.CancellationReason = "Forfeited: Patient did not arrive/check into hospital building by scheduled token arrival time.";
-                candidate.UpdatedAt = now;
-
-                _db.QueueEvents.Add(new QueueEvent
-                {
-                    Id = Guid.NewGuid(),
-                    HospitalId = hospitalId,
-                    QueueSessionId = session.Id,
-                    BookingId = candidate.Id,
-                    EventType = QueueEventType.NoShow,
-                    Timestamp = now,
-                    TriggeredByUserId = operatorUserId,
-                    MetadataJson = JsonSerializer.Serialize(new { Reason = "Building arrival check-in missed", ForfeitedToken = candidate.TokenNumber })
-                });
-
-                await _notifications.CreateNotificationAsync(
-                    candidate.PatientUserId,
-                    "Token Forfeited (Building Arrival Missed)",
-                    $"Token #{candidate.TokenNumber} was forfeited because you had not checked into the hospital building by your token time.",
-                    NotificationType.BookingCancelled,
-                    candidate.Id);
-
-                continue; // Move directly to next candidate without blocking queue
-            }
-
-            nextBooking = candidate;
-            break;
-        }
+            .FirstOrDefault();
 
         if (nextBooking == null)
         {
@@ -228,7 +192,7 @@ public class QueueService : IQueueService
         await _db.SaveChangesAsync();
 
         // Broadcast Call Event via SignalR with 2-minute countdown
-        await _hub.Clients.Group($"QueueSession_{session.Id}").SendAsync("TokenCalled", new
+        var tokenCallPayload = new
         {
             QueueSessionId = session.Id,
             BookingId = nextBooking.Id,
@@ -239,7 +203,11 @@ public class QueueService : IQueueService
             ActualCallTime = nextBooking.ActualCallTime,
             CallTimeoutTime = nextBooking.CallTimeoutTime,
             TimeoutSeconds = 120
-        });
+        };
+
+        await _hub.Clients.Group($"QueueSession_{session.Id}").SendAsync("TokenCalled", tokenCallPayload);
+        await _hub.Clients.Group($"Patient_{nextBooking.PatientUserId}").SendAsync("TokenCalled", tokenCallPayload);
+        await _hub.Clients.Group($"Hospital_{hospitalId}").SendAsync("QueueUpdated", new { QueueSessionId = session.Id, Action = "TOKEN_CALLED", TokenNumber = nextBooking.TokenNumber });
 
         // Send patient notification
         await _notifications.CreateNotificationAsync(
@@ -336,13 +304,16 @@ public class QueueService : IQueueService
         await _db.SaveChangesAsync();
 
         // SignalR update
-        await _hub.Clients.Group($"QueueSession_{booking.QueueSessionId}").SendAsync("ConsultationStarted", new
+        var consultPayload = new
         {
             QueueSessionId = booking.QueueSessionId,
             BookingId = booking.Id,
             TokenNumber = booking.TokenNumber,
             PatientName = booking.Patient.FullName
-        });
+        };
+        await _hub.Clients.Group($"QueueSession_{booking.QueueSessionId}").SendAsync("ConsultationStarted", consultPayload);
+        await _hub.Clients.Group($"Patient_{booking.PatientUserId}").SendAsync("ConsultationStarted", consultPayload);
+        await _hub.Clients.Group($"Hospital_{hospitalId}").SendAsync("QueueUpdated", new { QueueSessionId = booking.QueueSessionId, Action = "CONSULTATION_STARTED", TokenNumber = booking.TokenNumber });
 
         await _notifications.CreateNotificationAsync(
             booking.PatientUserId,
@@ -453,13 +424,16 @@ public class QueueService : IQueueService
         await _db.SaveChangesAsync();
 
         // Broadcast to SignalR
-        await _hub.Clients.Group($"QueueSession_{booking.QueueSessionId}").SendAsync("ConsultationCompleted", new
+        var completePayload = new
         {
             QueueSessionId = booking.QueueSessionId,
             BookingId = booking.Id,
             TokenNumber = booking.TokenNumber,
             DurationMinutes = durationMinutes
-        });
+        };
+        await _hub.Clients.Group($"QueueSession_{booking.QueueSessionId}").SendAsync("ConsultationCompleted", completePayload);
+        await _hub.Clients.Group($"Patient_{booking.PatientUserId}").SendAsync("ConsultationCompleted", completePayload);
+        await _hub.Clients.Group($"Hospital_{hospitalId}").SendAsync("QueueUpdated", new { QueueSessionId = booking.QueueSessionId, Action = "CONSULTATION_COMPLETED", TokenNumber = booking.TokenNumber });
 
         await _notifications.CreateNotificationAsync(
             booking.PatientUserId,
@@ -513,13 +487,24 @@ public class QueueService : IQueueService
 
         await _db.SaveChangesAsync();
 
+        await _notifications.CreateNotificationAsync(
+            booking.PatientUserId,
+            "Token Marked as No-Show",
+            $"Token #{booking.TokenNumber} was marked as No-Show by the clinic operator.",
+            NotificationType.BookingCancelled,
+            booking.Id);
+
         // Broadcast SignalR update
-        await _hub.Clients.Group($"QueueSession_{booking.QueueSessionId}").SendAsync("QueueUpdated", new
+        var noShowPayload = new
         {
             QueueSessionId = booking.QueueSessionId,
             Action = "PATIENT_NO_SHOW",
+            BookingId = booking.Id,
             TokenNumber = booking.TokenNumber
-        });
+        };
+        await _hub.Clients.Group($"QueueSession_{booking.QueueSessionId}").SendAsync("QueueUpdated", noShowPayload);
+        await _hub.Clients.Group($"Patient_{booking.PatientUserId}").SendAsync("QueueUpdated", noShowPayload);
+        await _hub.Clients.Group($"Hospital_{hospitalId}").SendAsync("QueueUpdated", noShowPayload);
 
         return new QueueActionResponseDto
         {
@@ -661,6 +646,11 @@ public class QueueService : IQueueService
 
         if (booking == null) throw new KeyNotFoundException("Booking not found.");
 
+        if (booking.Status == BookingStatus.Completed || booking.Status == BookingStatus.NoShow || booking.Status == BookingStatus.Cancelled)
+        {
+            throw new InvalidOperationException($"Cannot check in: Token #{booking.TokenNumber} is already {booking.Status}.");
+        }
+
         booking.IsBuildingCheckedIn = true;
         booking.BuildingCheckInTime = DateTime.UtcNow;
         booking.UpdatedAt = DateTime.UtcNow;
@@ -679,13 +669,16 @@ public class QueueService : IQueueService
 
         await _db.SaveChangesAsync();
 
-        await _hub.Clients.Group($"QueueSession_{booking.QueueSessionId}").SendAsync("QueueUpdated", new
+        var checkInPayload = new
         {
             QueueSessionId = booking.QueueSessionId,
             Action = "BUILDING_CHECK_IN",
             BookingId = booking.Id,
             TokenNumber = booking.TokenNumber
-        });
+        };
+        await _hub.Clients.Group($"QueueSession_{booking.QueueSessionId}").SendAsync("QueueUpdated", checkInPayload);
+        await _hub.Clients.Group($"Patient_{booking.PatientUserId}").SendAsync("QueueUpdated", checkInPayload);
+        await _hub.Clients.Group($"Hospital_{hospitalId}").SendAsync("QueueUpdated", checkInPayload);
 
         return new QueueActionResponseDto
         {
@@ -706,6 +699,11 @@ public class QueueService : IQueueService
             .FirstOrDefaultAsync(b => b.Id == bookingId && b.HospitalId == hospitalId);
 
         if (booking == null) throw new KeyNotFoundException("Booking not found.");
+
+        if (booking.Status == BookingStatus.Completed || booking.Status == BookingStatus.NoShow || booking.Status == BookingStatus.Cancelled)
+        {
+            throw new InvalidOperationException($"Cannot admit patient: Token #{booking.TokenNumber} is already {booking.Status}.");
+        }
 
         // Check if 2-minute deadline was exceeded
         if (booking.ActualCallTime.HasValue && DateTime.UtcNow > booking.ActualCallTime.Value.AddMinutes(2))
@@ -819,13 +817,16 @@ public class QueueService : IQueueService
 
         await _db.SaveChangesAsync();
 
-        await _hub.Clients.Group($"QueueSession_{booking.QueueSessionId}").SendAsync("ConsultationStarted", new
+        var roomEntryPayload = new
         {
             QueueSessionId = booking.QueueSessionId,
             BookingId = booking.Id,
             TokenNumber = booking.TokenNumber,
             PatientName = booking.Patient.FullName
-        });
+        };
+        await _hub.Clients.Group($"QueueSession_{booking.QueueSessionId}").SendAsync("ConsultationStarted", roomEntryPayload);
+        await _hub.Clients.Group($"Patient_{booking.PatientUserId}").SendAsync("ConsultationStarted", roomEntryPayload);
+        await _hub.Clients.Group($"Hospital_{hospitalId}").SendAsync("QueueUpdated", new { QueueSessionId = booking.QueueSessionId, Action = "DOCTOR_ROOM_CHECK_IN", TokenNumber = booking.TokenNumber });
 
         // Alert the subsequent patient that they are now next in line!
         var nextInLine = await _db.Bookings

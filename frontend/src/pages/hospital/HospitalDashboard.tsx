@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
+import { startSignalR, getSignalRConnection } from '../../services/signalr';
 import {
   Hospital,
   Department,
@@ -250,7 +251,37 @@ export const HospitalDashboard: React.FC = () => {
 
   useEffect(() => {
     loadAll();
-  }, []);
+
+    let conn: any;
+    const handleHospitalUpdate = () => {
+      loadAll();
+    };
+
+    startSignalR().then((c) => {
+      conn = c;
+      if (hospital?.id) {
+        conn.invoke('JoinHospitalChannel', hospital.id).catch(() => {});
+      }
+      conn.on('QueueUpdated', handleHospitalUpdate);
+      conn.on('TokenCalled', handleHospitalUpdate);
+      conn.on('ConsultationStarted', handleHospitalUpdate);
+      conn.on('ConsultationCompleted', handleHospitalUpdate);
+    });
+
+    const heartbeat = setInterval(() => {
+      loadAll();
+    }, 6000);
+
+    return () => {
+      clearInterval(heartbeat);
+      if (conn) {
+        conn.off('QueueUpdated', handleHospitalUpdate);
+        conn.off('TokenCalled', handleHospitalUpdate);
+        conn.off('ConsultationStarted', handleHospitalUpdate);
+        conn.off('ConsultationCompleted', handleHospitalUpdate);
+      }
+    };
+  }, [hospital?.id]);
 
   const handleCreateDepartment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -354,51 +385,87 @@ export const HospitalDashboard: React.FC = () => {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      {/* Hospital Banner */}
-      <div className="bg-white rounded-3xl border border-slate-200 p-8 shadow-sm mb-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center space-x-3">
-            <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight">{hospital.name}</h1>
-            <Badge status={hospital.status} />
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+      {/* Hospital Banner with 3D Depth, Glass Reflection & Zero Overlap */}
+      <div className="bg-white rounded-3xl border border-slate-200/90 p-6 sm:p-8 shadow-[0_10px_35px_-5px_rgba(15,23,42,0.06)] hover:shadow-[0_16px_45px_-5px_rgba(13,148,136,0.12)] transition-all duration-300 relative overflow-hidden space-y-6">
+        {/* Top 3D accent gradient strip */}
+        <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-teal-500 via-emerald-400 to-teal-600" />
+
+        {/* Row 1: Hospital Info (Left) & Actions (Right) */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="flex items-start sm:items-center space-x-4">
+            <div className="w-13 h-13 rounded-2xl bg-gradient-to-tr from-teal-600 via-teal-700 to-emerald-600 text-white flex items-center justify-center shadow-lg shadow-teal-600/25 shrink-0 transform hover:scale-105 transition-transform duration-200">
+              <Building2 className="w-7 h-7 stroke-[2.2]" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">{hospital.name}</h1>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider ${
+                    hospital.status === 'APPROVED'
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 shadow-2xs'
+                      : 'bg-amber-50 text-amber-900 border border-amber-300 shadow-2xs'
+                  }`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      hospital.status === 'APPROVED' ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500 animate-ping'
+                    }`}
+                  />
+                  <span>{hospital.status}</span>
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1.5">
+                <span className="font-bold text-slate-700">Reg: {hospital.registrationNumber}</span>
+                <span className="text-slate-300">•</span>
+                <span>{hospital.address}, {hospital.city}</span>
+                <span className="text-slate-300">•</span>
+                <span className="font-mono text-[11px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-lg border border-slate-200">
+                  Tenant: {hospital.id.substring(0, 8)}...
+                </span>
+              </div>
+            </div>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Reg: <span className="font-semibold text-slate-700">{hospital.registrationNumber}</span> | {hospital.address}, {hospital.city} | Tenant ID: {hospital.id}
-          </p>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              onClick={() => {
+                setScanModalOpen(true);
+                setScanResult(null);
+                setScanError('');
+                setScanSuccess('');
+                setScanInput('');
+              }}
+              className="flex items-center space-x-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white font-bold text-xs shadow-lg shadow-teal-600/25 hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer"
+            >
+              <QrCode className="w-4 h-4" />
+              <span>Scan & Check-In Patient QR</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => {
-              setScanModalOpen(true);
-              setScanResult(null);
-              setScanError('');
-              setScanSuccess('');
-              setScanInput('');
-            }}
-            className="flex items-center space-x-2 px-5 py-2.5 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs shadow-md shadow-teal-600/20 transition cursor-pointer shrink-0"
-          >
-            <QrCode className="w-4 h-4" />
-            <span>Scan & Check-In Patient QR</span>
-          </button>
-        </div>
-
+        {/* Row 2: Status Alert (Full width, placed cleanly beneath row 1) */}
         {hospital.status !== 'APPROVED' && (
-          <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-center space-x-2">
-            <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
-            <span>Hospital is {hospital.status}. Operational queues and patient bookings require platform administrator approval.</span>
+          <div className="p-4 bg-gradient-to-r from-amber-50 via-amber-50/80 to-amber-100/60 border border-amber-300 rounded-2xl text-xs text-amber-950 flex items-start sm:items-center space-x-3 shadow-2xs">
+            <div className="p-1.5 rounded-xl bg-amber-200/80 text-amber-800 shrink-0">
+              <AlertCircle className="w-4 h-4 stroke-[2.5]" />
+            </div>
+            <div className="flex-1 leading-relaxed">
+              <strong className="font-bold text-amber-900">Hospital is {hospital.status}: </strong>
+              <span>Operational queues and patient bookings require platform administrator verification of medical credentials.</span>
+            </div>
           </div>
         )}
       </div>
 
-      {/* Modern Tabs Navigation */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200/80 pb-3 mb-8">
+      {/* Modern 3D Tabs Navigation */}
+      <div className="flex overflow-x-auto items-center gap-2.5 border-b border-slate-200/80 pb-3 sm:flex-wrap">
         <button
           onClick={() => setTab('overview')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+          className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 flex items-center gap-2 cursor-pointer ${
             tab === 'overview'
-              ? 'bg-teal-600 text-white shadow-md shadow-teal-600/20'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-md shadow-teal-600/25 -translate-y-0.5'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 hover:-translate-y-0.5'
           }`}
         >
           <BarChart3 className="w-4 h-4" />
@@ -406,10 +473,10 @@ export const HospitalDashboard: React.FC = () => {
         </button>
         <button
           onClick={() => setTab('departments')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+          className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 flex items-center gap-2 cursor-pointer ${
             tab === 'departments'
-              ? 'bg-teal-600 text-white shadow-md shadow-teal-600/20'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-md shadow-teal-600/25 -translate-y-0.5'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 hover:-translate-y-0.5'
           }`}
         >
           <Layers className="w-4 h-4" />
@@ -417,10 +484,10 @@ export const HospitalDashboard: React.FC = () => {
         </button>
         <button
           onClick={() => setTab('doctors')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+          className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 flex items-center gap-2 cursor-pointer ${
             tab === 'doctors'
-              ? 'bg-teal-600 text-white shadow-md shadow-teal-600/20'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-md shadow-teal-600/25 -translate-y-0.5'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 hover:-translate-y-0.5'
           }`}
         >
           <Stethoscope className="w-4 h-4" />
@@ -428,10 +495,10 @@ export const HospitalDashboard: React.FC = () => {
         </button>
         <button
           onClick={() => setTab('schedules')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+          className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 flex items-center gap-2 cursor-pointer ${
             tab === 'schedules'
-              ? 'bg-teal-600 text-white shadow-md shadow-teal-600/20'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-md shadow-teal-600/25 -translate-y-0.5'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 hover:-translate-y-0.5'
           }`}
         >
           <Calendar className="w-4 h-4" />
@@ -439,10 +506,10 @@ export const HospitalDashboard: React.FC = () => {
         </button>
         <button
           onClick={() => setTab('staff')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+          className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 flex items-center gap-2 cursor-pointer ${
             tab === 'staff'
-              ? 'bg-teal-600 text-white shadow-md shadow-teal-600/20'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-md shadow-teal-600/25 -translate-y-0.5'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 hover:-translate-y-0.5'
           }`}
         >
           <Users className="w-4 h-4" />
@@ -450,10 +517,10 @@ export const HospitalDashboard: React.FC = () => {
         </button>
         <button
           onClick={() => setTab('ai')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+          className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 flex items-center gap-2 cursor-pointer ${
             tab === 'ai'
-              ? 'bg-teal-600 text-white shadow-md shadow-teal-600/20'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-md shadow-teal-600/25 -translate-y-0.5'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 hover:-translate-y-0.5'
           }`}
         >
           <BrainCircuit className="w-4 h-4" />
@@ -727,24 +794,6 @@ export const HospitalDashboard: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <a
-                  href="/pharmacy"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-semibold flex items-center gap-1.5 transition shadow-xs"
-                >
-                  <Pill className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Open Pharmacy (/pharmacy)</span>
-                </a>
-                <a
-                  href="/lab"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-3 py-2 rounded-xl border border-cyan-200 bg-cyan-50 hover:bg-cyan-100 text-cyan-900 text-xs font-semibold flex items-center gap-1.5 transition shadow-xs"
-                >
-                  <FlaskConical className="w-3.5 h-3.5 text-cyan-600" />
-                  <span>Open Lab (/lab)</span>
-                </a>
                 <button
                   onClick={() => {
                     setStaffMessage(null);
@@ -894,35 +943,27 @@ export const HospitalDashboard: React.FC = () => {
       {/* Tab: AI Prediction Engine */}
       {tab === 'ai' && (
         <div className="space-y-6">
-          <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm">
+          <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 shadow-sm">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <div className="inline-flex items-center space-x-2 text-teal-600 text-xs font-bold uppercase tracking-wider mb-2">
+                <div className="inline-flex items-center space-x-2 text-teal-600 text-xs font-bold uppercase tracking-wider mb-1.5">
                   <BrainCircuit className="w-4 h-4" />
-                  <span>Hospital AI Regression Architecture</span>
+                  <span>AI Waiting-Time Engine</span>
                 </div>
-                <h2 className="text-2xl font-extrabold text-slate-900">Waiting-Time Prediction Calibration</h2>
+                <h2 className="text-xl sm:text-2xl font-black text-slate-900">Queue Time Calibration & Analytics</h2>
                 <p className="text-xs text-slate-500 mt-1 max-w-xl">
-                  QueueLess employs a 3-tier approach: newly registered hospitals start with Mode 1 baseline calculations.
-                  Once genuine completed consultations are recorded, an ML.NET FastForest model is evaluated against the baseline using MAE.
+                  Automatically calibrates patient waiting-time estimates based on actual consultation durations and department pacing.
                 </p>
               </div>
 
-              <div className="flex flex-col gap-2">
-                <button
-                  disabled={seedingLoading}
-                  onClick={handleSeedSyntheticData}
-                  className="px-4 py-2.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-900 text-xs font-semibold transition disabled:opacity-50"
-                >
-                  {seedingLoading ? 'Generating...' : 'Seed 60 Demo Records'}
-                </button>
+              <div className="flex items-center gap-2">
                 <button
                   disabled={trainingLoading}
                   onClick={handleTrainModel}
-                  className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-md shadow-teal-600/20 transition disabled:opacity-50 flex items-center justify-center space-x-1.5"
+                  className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-md shadow-teal-600/20 transition disabled:opacity-50 flex items-center justify-center space-x-1.5 cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>{trainingLoading ? 'Training ML.NET...' : 'Train Hospital Model'}</span>
+                  <span>{trainingLoading ? 'Calibrating...' : 'Recalibrate Model'}</span>
                 </button>
               </div>
             </div>

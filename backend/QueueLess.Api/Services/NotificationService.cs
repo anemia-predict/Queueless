@@ -83,4 +83,21 @@ public class NotificationService : INotificationService
         await _db.SaveChangesAsync();
         return true;
     }
+
+    public async Task<int> MarkAllAsReadAsync(Guid userId)
+    {
+        var unread = await _db.Notifications
+            .Where(n => n.UserId == userId && !n.IsRead)
+            .ToListAsync();
+
+        if (unread.Count == 0) return 0;
+
+        foreach (var n in unread)
+        {
+            n.IsRead = true;
+        }
+
+        await _db.SaveChangesAsync();
+        return unread.Count;
+    }
 }

@@ -178,23 +178,55 @@ export const DoctorDashboard: React.FC = () => {
     fetchQueues();
 
     let conn: any;
+    const handleLiveUpdate = () => {
+      fetchQueues();
+    };
+
     startSignalR().then((c) => {
       conn = c;
-      conn.on('QueueUpdated', () => fetchQueues());
-      conn.on('TokenCalled', () => fetchQueues());
-      conn.on('ConsultationStarted', () => fetchQueues());
-      conn.on('ConsultationCompleted', () => fetchQueues());
+      conn.on('QueueUpdated', handleLiveUpdate);
+      conn.on('TokenCalled', handleLiveUpdate);
+      conn.on('ConsultationStarted', handleLiveUpdate);
+      conn.on('ConsultationCompleted', handleLiveUpdate);
+      conn.on('PrescriptionIssued', handleLiveUpdate);
+      if (selectedQueue?.id) {
+        conn.invoke('JoinQueueSession', selectedQueue.id).catch(() => {});
+      }
     });
 
+    // 5-second auto-heartbeat so the UI is continuously synchronized in real-time
+    const heartbeat = setInterval(() => {
+      fetchQueues();
+    }, 5000);
+
     return () => {
+      clearInterval(heartbeat);
       if (conn) {
-        conn.off('QueueUpdated');
-        conn.off('TokenCalled');
-        conn.off('ConsultationStarted');
-        conn.off('ConsultationCompleted');
+        conn.off('QueueUpdated', handleLiveUpdate);
+        conn.off('TokenCalled', handleLiveUpdate);
+        conn.off('ConsultationStarted', handleLiveUpdate);
+        conn.off('ConsultationCompleted', handleLiveUpdate);
+        conn.off('PrescriptionIssued', handleLiveUpdate);
       }
     };
   }, []);
+
+  // When doctor selects or switches active queue session, dynamically join that session's SignalR channel
+  useEffect(() => {
+    if (!selectedQueue?.id) return;
+    let active = true;
+    startSignalR().then((conn) => {
+      if (!active) return;
+      conn.invoke('JoinQueueSession', selectedQueue.id).catch(() => {});
+    });
+    return () => {
+      active = false;
+      const conn = getSignalRConnection();
+      if (conn && conn.state === 'Connected') {
+        conn.invoke('LeaveQueueSession', selectedQueue.id).catch(() => {});
+      }
+    };
+  }, [selectedQueue?.id]);
 
   const handleCallNext = async () => {
     if (!selectedQueue) return;
@@ -225,6 +257,10 @@ export const DoctorDashboard: React.FC = () => {
   };
 
   const handleOpenCompleteModal = (booking: Booking) => {
+    if (booking.status === 'COMPLETED' || booking.status === 'NO_SHOW' || booking.status === 'CANCELLED') {
+      alert(`Cannot prescribe: Token #${booking.tokenNumber} is marked as ${booking.status}. Prescriptions cannot be issued for completed or no-show tokens.`);
+      return;
+    }
     setActiveServingBooking(booking);
     setConsultationNotes('');
     setDiagnosis('');
@@ -236,6 +272,7 @@ export const DoctorDashboard: React.FC = () => {
 
   const handleConfirmComplete = async () => {
     if (!activeServingBooking) return;
+    const completedToken = activeServingBooking.tokenNumber;
     setActionLoading(true);
     try {
       // 1. Complete consultation timing in queue service
@@ -253,8 +290,9 @@ export const DoctorDashboard: React.FC = () => {
       }
 
       setCompleteModalOpen(false);
+      setActiveServingBooking(null);
       await fetchQueues();
-      alert(`Consultation for Token #${activeServingBooking.tokenNumber} completed and prescription issued successfully!`);
+      alert(`Consultation for Token #${completedToken} completed and prescription issued successfully!`);
     } catch (err: any) {
       alert(err.response?.data?.message || 'Error completing consultation.');
     } finally {
@@ -339,19 +377,19 @@ export const DoctorDashboard: React.FC = () => {
         </div>
 
         {selectedQueue && (
-          <div className="flex items-center space-x-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setDoctorScanModalOpen(true)}
-              className="px-4 py-2 rounded-xl text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white flex items-center space-x-1.5 transition shadow-sm"
+              className="flex-1 sm:flex-initial px-3.5 sm:px-4 py-2 rounded-xl text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white flex items-center justify-center space-x-1.5 transition shadow-sm cursor-pointer"
             >
               <QrCode className="w-4 h-4" />
-              <span>Scan Patient Door QR</span>
+              <span>Scan Door QR</span>
             </button>
 
             <button
               onClick={handleTogglePause}
               disabled={actionLoading}
-              className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition ${
+              className={`flex-1 sm:flex-initial px-3.5 sm:px-4 py-2 rounded-xl text-xs font-semibold flex items-center justify-center space-x-1.5 transition cursor-pointer ${
                 selectedQueue.status === 'PAUSED'
                   ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                   : 'bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200'
@@ -390,8 +428,10 @@ export const DoctorDashboard: React.FC = () => {
               const isQueuePaused = selectedQueue?.status === 'PAUSED';
 
               return (
-                <div className="bg-gradient-to-br from-slate-900 to-slate-800 text-white rounded-3xl p-8 shadow-xl relative overflow-hidden">
-                  <div className="flex items-center justify-between pb-6 border-b border-slate-700">
+                <div className="bg-gradient-to-br from-slate-950 via-slate-900 to-slate-800 text-white rounded-3xl p-6 sm:p-8 shadow-[0_20px_50px_rgba(15,23,42,0.35)] border border-slate-700/60 relative overflow-hidden transition-all duration-300 hover:shadow-[0_25px_60px_rgba(13,148,136,0.2)]">
+                  {/* Top 3D accent glow */}
+                  <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-teal-400 via-emerald-300 to-teal-500" />
+                  <div className="flex items-center justify-between pb-4 sm:pb-6 border-b border-slate-700">
                     <div className="flex items-center space-x-2">
                       <span className={`w-3 h-3 rounded-full ${isQueuePaused ? 'bg-amber-400' : 'bg-teal-400 animate-ping'}`} />
                       <span className="text-xs font-bold text-teal-400 uppercase tracking-wider">
@@ -407,18 +447,28 @@ export const DoctorDashboard: React.FC = () => {
                     <Badge status={selectedQueue?.status || 'OPEN'} />
                   </div>
 
-                  <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-6 items-center">
+                  <div className="mt-5 sm:mt-6 grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6 items-center">
                     <div>
                       <span className="text-xs font-medium text-slate-400 uppercase">
-                        {activeConsultation ? 'Serving Token' : activeCalledPatient ? 'Called Token Number' : 'Active Token Number'}
+                        {activeConsultation
+                          ? 'Serving Token'
+                          : activeCalledPatient
+                          ? 'Called Token (Awaiting Entry)'
+                          : selectedQueue?.currentTokenNumber && selectedQueue.currentTokenNumber > 0
+                          ? 'Active Token Number'
+                          : selectedQueue?.waitingBookings?.length
+                          ? 'Next Token in Line'
+                          : 'Active Token'}
                       </span>
-                      <div className="text-6xl font-black text-teal-400 tracking-tight mt-1">
+                      <div className="text-4xl sm:text-6xl font-black text-teal-400 tracking-tight mt-1">
                         {activeConsultation
                           ? `#${activeConsultation.tokenNumber}`
                           : activeCalledPatient
                           ? `#${activeCalledPatient.tokenNumber}`
                           : selectedQueue?.currentTokenNumber && selectedQueue.currentTokenNumber > 0
                           ? `#${selectedQueue.currentTokenNumber}`
+                          : selectedQueue?.waitingBookings?.length
+                          ? `#${selectedQueue.waitingBookings[0].tokenNumber}`
                           : 'None'}
                       </div>
                       <div className="text-sm font-semibold text-slate-200 mt-2">
@@ -426,6 +476,10 @@ export const DoctorDashboard: React.FC = () => {
                           ? activeConsultation.patientName
                           : activeCalledPatient
                           ? `${activeCalledPatient.patientName} (Awaiting Room Entry)`
+                          : selectedQueue?.currentTokenNumber && selectedQueue.currentTokenNumber > 0
+                          ? `Token #${selectedQueue.currentTokenNumber} • Ready for Next Patient`
+                          : selectedQueue?.waitingBookings?.length
+                          ? `Next: ${selectedQueue.waitingBookings[0].patientName}`
                           : 'No active consultation'}
                       </div>
                       {activeCalledPatient && (
@@ -517,91 +571,174 @@ export const DoctorDashboard: React.FC = () => {
               {!selectedQueue || selectedQueue.waitingBookings.length === 0 ? (
                 <div className="p-8 text-center text-xs text-slate-400">No patients currently waiting in queue.</div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-100">
-                      <tr>
-                        <th className="py-3 px-4">Token</th>
-                        <th className="py-3 px-4">Patient Name</th>
-                        <th className="py-3 px-4">Status & 2-Min Timer</th>
-                        <th className="py-3 px-4">Check-In Stages</th>
-                        <th className="py-3 px-4 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {selectedQueue.waitingBookings.map((b) => (
-                        <tr key={b.id} className="hover:bg-slate-50 transition">
-                          <td className="py-3 px-4 font-bold text-teal-700">#{b.tokenNumber}</td>
-                          <td className="py-3 px-4 font-semibold text-slate-800">{b.patientName}</td>
-                          <td className="py-3 px-4 space-y-1">
-                            <div><Badge status={b.status} /></div>
-                            {b.status === 'CALLED' && (
-                              <div>
-                                <CountdownBadge
-                                  callTime={b.actualCallTime}
-                                  isPaused={selectedQueue?.status === 'PAUSED'}
-                                  pausedAt={selectedQueue?.updatedAt}
-                                  onExpire={handleForfeitExpired}
-                                />
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-3 px-4 space-y-1">
-                            <div className="flex items-center space-x-1.5 text-[11px]">
-                              <span className={`w-2 h-2 rounded-full ${b.isBuildingCheckedIn ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                              <span className={b.isBuildingCheckedIn ? 'text-emerald-700 font-semibold' : 'text-slate-400'}>
-                                {b.isBuildingCheckedIn ? '1. Building In' : '1. Building Pending'}
-                              </span>
-                            </div>
-                            <div className="flex items-center space-x-1.5 text-[11px]">
-                              <span className={`w-2 h-2 rounded-full ${b.isDoctorRoomCheckedIn ? 'bg-teal-500' : 'bg-slate-300'}`} />
-                              <span className={b.isDoctorRoomCheckedIn ? 'text-teal-700 font-semibold' : 'text-slate-400'}>
-                                {b.isDoctorRoomCheckedIn ? '2. In Room' : '2. Room Pending'}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 text-right space-x-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleViewPatientHistory(b.patientUserId)}
-                              className="px-2 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-700 font-semibold text-[11px] transition inline-flex items-center space-x-1"
-                              title="View Patient Medical History & Past Prescriptions across all hospitals"
-                            >
-                              <History className="w-3 h-3" />
-                              <span>History</span>
-                            </button>
-                            {b.status === 'CALLED' ? (
-                              <button
-                                onClick={() => handleRoomCheckIn(b.id)}
-                                disabled={actionLoading}
-                                className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] transition shadow-xs"
-                                title="Verify patient is entering room and start consultation"
-                              >
-                                Admit & Start
-                              </button>
-                            ) : (
-                              <button
-                                onClick={handleCallNext}
-                                disabled={actionLoading}
-                                className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px] transition"
-                              >
-                                Call Patient
-                              </button>
-                            )}
+                <>
+                  {/* Mobile Card List View (Phones) */}
+                  <div className="block sm:hidden divide-y divide-slate-100">
+                    {selectedQueue.waitingBookings.map((b) => (
+                      <div key={b.id} className="p-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center space-x-2">
+                            <span className="text-base font-black text-teal-700 bg-teal-50 px-2 py-0.5 rounded-lg border border-teal-200">
+                              #{b.tokenNumber}
+                            </span>
+                            <span className="font-bold text-slate-900 text-sm">{b.patientName}</span>
+                          </div>
+                          <Badge status={b.status} />
+                        </div>
 
+                        {b.status === 'CALLED' && (
+                          <div className="pt-1">
+                            <CountdownBadge
+                              callTime={b.actualCallTime}
+                              isPaused={selectedQueue?.status === 'PAUSED'}
+                              pausedAt={selectedQueue?.updatedAt}
+                              onExpire={handleForfeitExpired}
+                            />
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap gap-2 text-[11px] pt-1">
+                          <span className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded-md font-semibold ${
+                            b.isBuildingCheckedIn ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                          }`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${b.isBuildingCheckedIn ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                            <span>{b.isBuildingCheckedIn ? 'Building In' : 'Building Pending'}</span>
+                          </span>
+                          <span className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded-md font-semibold ${
+                            b.isDoctorRoomCheckedIn ? 'bg-teal-50 text-teal-700' : 'bg-slate-100 text-slate-500'
+                          }`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${b.isDoctorRoomCheckedIn ? 'bg-teal-500' : 'bg-slate-300'}`} />
+                            <span>{b.isDoctorRoomCheckedIn ? 'In Room' : 'Room Pending'}</span>
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => handleViewPatientHistory(b.patientUserId)}
+                            className="py-2 px-3 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-700 font-bold text-xs transition flex items-center justify-center space-x-1"
+                          >
+                            <History className="w-3.5 h-3.5" />
+                            <span>History</span>
+                          </button>
+
+                          {b.status === 'CALLED' ? (
                             <button
-                              onClick={() => handleMarkNoShow(b.id)}
+                              onClick={() => handleRoomCheckIn(b.id)}
                               disabled={actionLoading}
-                              className="px-2.5 py-1.5 rounded-lg text-rose-600 hover:bg-rose-50 font-semibold text-[11px] transition"
+                              className="py-2 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs transition shadow-xs flex items-center justify-center"
                             >
-                              Forfeit / No-Show
+                              Admit & Start
                             </button>
-                          </td>
+                          ) : (
+                            <button
+                              onClick={handleCallNext}
+                              disabled={actionLoading}
+                              className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition flex items-center justify-center"
+                            >
+                              Call Patient
+                            </button>
+                          )}
+
+                          <button
+                            onClick={() => handleMarkNoShow(b.id)}
+                            disabled={actionLoading}
+                            className="col-span-2 py-1.5 px-3 rounded-xl text-rose-600 hover:bg-rose-50 font-semibold text-xs transition border border-rose-200"
+                          >
+                            Forfeit / Mark No-Show
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table View (Tablets & Desktops) */}
+                  <div className="hidden sm:block overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-100">
+                        <tr>
+                          <th className="py-3 px-4">Token</th>
+                          <th className="py-3 px-4">Patient Name</th>
+                          <th className="py-3 px-4">Status & 2-Min Timer</th>
+                          <th className="py-3 px-4">Check-In Stages</th>
+                          <th className="py-3 px-4 text-right">Actions</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {selectedQueue.waitingBookings.map((b) => (
+                          <tr key={b.id} className="hover:bg-slate-50 transition">
+                            <td className="py-3 px-4 font-bold text-teal-700">#{b.tokenNumber}</td>
+                            <td className="py-3 px-4 font-semibold text-slate-800">{b.patientName}</td>
+                            <td className="py-3 px-4 space-y-1">
+                              <div><Badge status={b.status} /></div>
+                              {b.status === 'CALLED' && (
+                                <div>
+                                  <CountdownBadge
+                                    callTime={b.actualCallTime}
+                                    isPaused={selectedQueue?.status === 'PAUSED'}
+                                    pausedAt={selectedQueue?.updatedAt}
+                                    onExpire={handleForfeitExpired}
+                                  />
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 space-y-1">
+                              <div className="flex items-center space-x-1.5 text-[11px]">
+                                <span className={`w-2 h-2 rounded-full ${b.isBuildingCheckedIn ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                                <span className={b.isBuildingCheckedIn ? 'text-emerald-700 font-semibold' : 'text-slate-400'}>
+                                  {b.isBuildingCheckedIn ? '1. Building In' : '1. Building Pending'}
+                                </span>
+                              </div>
+                              <div className="flex items-center space-x-1.5 text-[11px]">
+                                <span className={`w-2 h-2 rounded-full ${b.isDoctorRoomCheckedIn ? 'bg-teal-500' : 'bg-slate-300'}`} />
+                                <span className={b.isDoctorRoomCheckedIn ? 'text-teal-700 font-semibold' : 'text-slate-400'}>
+                                  {b.isDoctorRoomCheckedIn ? '2. In Room' : '2. Room Pending'}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 text-right space-x-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleViewPatientHistory(b.patientUserId)}
+                                className="px-2 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-700 font-semibold text-[11px] transition inline-flex items-center space-x-1"
+                                title="View Patient Medical History & Past Prescriptions across all hospitals"
+                              >
+                                <History className="w-3 h-3" />
+                                <span>History</span>
+                              </button>
+                              {b.status === 'CALLED' ? (
+                                <button
+                                  onClick={() => handleRoomCheckIn(b.id)}
+                                  disabled={actionLoading}
+                                  className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] transition shadow-xs"
+                                  title="Verify patient is entering room and start consultation"
+                                >
+                                  Admit & Start
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={handleCallNext}
+                                  disabled={actionLoading}
+                                  className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px] transition"
+                                >
+                                  Call Patient
+                                </button>
+                              )}
+
+                              <button
+                                onClick={() => handleMarkNoShow(b.id)}
+                                disabled={actionLoading}
+                                className="px-2.5 py-1.5 rounded-lg text-rose-600 hover:bg-rose-50 font-semibold text-[11px] transition"
+                              >
+                                Forfeit / No-Show
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </div>
           </div>

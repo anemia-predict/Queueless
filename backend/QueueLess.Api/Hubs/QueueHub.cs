@@ -35,4 +35,36 @@ public class QueueHub : Hub
             await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"Patient_{patientUserId}");
         }
     }
+
+    public async Task JoinHospitalChannel(string hospitalId)
+    {
+        if (!string.IsNullOrWhiteSpace(hospitalId))
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, $"Hospital_{hospitalId}");
+        }
+    }
+
+    public async Task LeaveHospitalChannel(string hospitalId)
+    {
+        if (!string.IsNullOrWhiteSpace(hospitalId))
+        {
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"Hospital_{hospitalId}");
+        }
+    }
+
+    public async Task JoinDoctorChannel(string doctorId)
+    {
+        if (!string.IsNullOrWhiteSpace(doctorId))
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, $"Doctor_{doctorId}");
+        }
+    }
+
+    public async Task LeaveDoctorChannel(string doctorId)
+    {
+        if (!string.IsNullOrWhiteSpace(doctorId))
+        {
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"Doctor_{doctorId}");
+        }
+    }
 }

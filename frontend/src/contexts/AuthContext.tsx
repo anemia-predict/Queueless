@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { UserProfile, UserRole } from '../types';
 import { api } from '../services/api';
+import { resetSignalRConnection } from '../services/signalr';
 
 interface AuthContextType {
   user: UserProfile | null;
@@ -39,6 +40,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const login = async (email: string, pass: string): Promise<UserProfile> => {
+    await resetSignalRConnection();
     const res = await api.login({ email, password: pass });
     localStorage.setItem('queueless_token', res.token);
     setToken(res.token);
@@ -47,6 +49,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const register = async (data: any): Promise<UserProfile> => {
+    await resetSignalRConnection();
     const res = await api.register(data);
     localStorage.setItem('queueless_token', res.token);
     setToken(res.token);
@@ -55,6 +58,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    resetSignalRConnection();
     localStorage.removeItem('queueless_token');
     setToken(null);
     setUser(null);

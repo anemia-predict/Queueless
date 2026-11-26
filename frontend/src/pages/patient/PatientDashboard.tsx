@@ -207,16 +207,28 @@ export const PatientDashboard: React.FC = () => {
       });
       conn.on('ConsultationCompleted', () => {
         fetchBookings();
+        fetchMedicalHistory();
+      });
+      conn.on('PrescriptionIssued', () => {
+        fetchBookings();
+        fetchMedicalHistory();
       });
     });
 
+    // 5-second auto-heartbeat so queue countdown & positions stay perfectly synced
+    const heartbeat = setInterval(() => {
+      fetchBookings();
+    }, 5000);
+
     return () => {
+      clearInterval(heartbeat);
       if (conn) {
         conn.off('QueueUpdated');
         conn.off('TokenCalled');
         conn.off('YouAreNext');
         conn.off('ConsultationStarted');
         conn.off('ConsultationCompleted');
+        conn.off('PrescriptionIssued');
       }
     };
   }, [user]);
@@ -239,14 +251,17 @@ export const PatientDashboard: React.FC = () => {
     bookings.find((b) => b.status === 'CALLED') ||
     bookings.find((b) => b.status === 'WAITING');
 
+  // Join all queue sessions the patient has tokens in so real-time updates always arrive
   useEffect(() => {
-    if (activeBooking?.queueSessionId) {
-      const conn = getSignalRConnection();
-      if (conn) {
-        conn.invoke('JoinQueueSession', activeBooking.queueSessionId).catch(() => {});
-      }
+    const sessionIds = Array.from(new Set(bookings.map((b) => b.queueSessionId).filter(Boolean)));
+    if (sessionIds.length > 0) {
+      startSignalR().then((conn) => {
+        sessionIds.forEach((sId) => {
+          conn.invoke('JoinQueueSession', sId).catch(() => {});
+        });
+      });
     }
-  }, [activeBooking?.queueSessionId]);
+  }, [bookings]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
@@ -335,10 +350,12 @@ export const PatientDashboard: React.FC = () => {
         <>
           {/* Active Live Queue Tracker Card */}
       {activeBooking ? (
-        <div className="bg-white rounded-3xl border border-teal-200/80 p-6 sm:p-8 shadow-lg shadow-teal-600/5 mb-10 relative overflow-hidden">
+        <div className="bg-white rounded-3xl border border-teal-200/90 p-6 sm:p-8 shadow-[0_12px_40px_-8px_rgba(13,148,136,0.15)] hover:shadow-[0_20px_50px_-10px_rgba(13,148,136,0.22)] transition-all duration-300 mb-8 sm:mb-10 relative overflow-hidden">
+          {/* Top 3D accent gradient strip */}
+          <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-teal-500 via-emerald-400 to-teal-600" />
           <div className="absolute top-0 right-0 transform translate-x-4 -translate-y-4 w-32 h-32 bg-teal-50 rounded-full blur-xl pointer-events-none" />
 
-          <div className="flex items-center justify-between pb-6 border-b border-slate-100">
+          <div className="flex items-center justify-between pb-4 sm:pb-6 border-b border-slate-100">
             <div className="flex items-center space-x-2">
               <span className={`w-2.5 h-2.5 rounded-full ${activeBooking.queueStatus === 'PAUSED' ? 'bg-amber-500' : 'bg-emerald-500 animate-ping'}`} />
               <span className="text-xs font-bold text-teal-700 uppercase tracking-wider">
@@ -348,12 +365,12 @@ export const PatientDashboard: React.FC = () => {
             <Badge status={activeBooking.status} />
           </div>
 
-          <div className="mt-6 grid grid-cols-1 md:grid-cols-4 gap-6 items-center">
+          <div className="mt-5 sm:mt-6 grid grid-cols-1 md:grid-cols-4 gap-6 items-center">
             {/* Token & QR Code Display */}
             <div className="text-center md:text-left md:border-r md:border-slate-100 md:pr-6 flex flex-col sm:flex-row md:flex-col items-center sm:items-start md:items-start gap-4">
               <div>
                 <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Your Token Number</span>
-                <div className="text-6xl font-black text-teal-600 tracking-tight mt-1">#{activeBooking.tokenNumber}</div>
+                <div className="text-5xl sm:text-6xl font-black text-teal-600 tracking-tight mt-1">#{activeBooking.tokenNumber}</div>
                 <div className="text-xs font-medium text-slate-500 mt-1">{activeBooking.departmentName}</div>
               </div>
 
@@ -544,15 +561,6 @@ export const PatientDashboard: React.FC = () => {
               )}
             </div>
           </div>
-
-          {/* AI Model Methodology Transparency Note */}
-          <div className="mt-6 pt-4 border-t border-slate-100 flex items-start space-x-2 text-[11px] text-slate-500">
-            <Sparkles className="w-3.5 h-3.5 text-teal-600 shrink-0 mt-0.5" />
-            <span>
-              Prediction method: <strong className="text-slate-700">{activeBooking.predictionMethod || 'BASELINE'}</strong>.
-              Calculated dynamically from queue depth and doctor consultation pacing. Transparently audited with zero artificial inflation.
-            </span>
-          </div>
         </div>
       ) : (
         <div className="bg-white rounded-3xl border border-slate-200 p-8 shadow-sm mb-10 text-center">
@@ -583,62 +591,108 @@ export const PatientDashboard: React.FC = () => {
         {bookings.length === 0 ? (
           <div className="p-8 text-center text-xs text-slate-400">No previous bookings found.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-100">
-                <tr>
-                  <th className="py-3 px-4">Token</th>
-                  <th className="py-3 px-4">Hospital</th>
-                  <th className="py-3 px-4">Doctor</th>
-                  <th className="py-3 px-4">Department</th>
-                  <th className="py-3 px-4">Booked At</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {bookings.map((b) => (
-                  <tr key={b.id} className="hover:bg-slate-50 transition">
-                    <td className="py-3 px-4 font-bold text-teal-700">#{b.tokenNumber}</td>
-                    <td className="py-3 px-4 font-semibold text-slate-800">{b.hospitalName}</td>
-                    <td className="py-3 px-4 text-slate-600">{b.doctorName}</td>
-                    <td className="py-3 px-4 text-slate-500">{b.departmentName}</td>
-                    <td className="py-3 px-4 text-slate-500">
-                      {new Date(b.bookingTime).toLocaleString([], {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </td>
-                    <td className="py-3 px-4">
-                      <Badge status={b.status} />
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <div className="flex items-center justify-end space-x-2">
-                        <button
-                          onClick={() => setSelectedQrBooking(b)}
-                          className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:border-teal-500 hover:text-teal-600 text-slate-600 font-semibold text-[11px] transition shadow-2xs"
-                          title="View QR Code Pass"
-                        >
-                          <QrCode className="w-3.5 h-3.5 text-teal-600" />
-                          <span>QR Pass</span>
-                        </button>
-                        {b.status === 'WAITING' && (
-                          <button
-                            onClick={() => handleCancelBooking(b.id)}
-                            className="text-rose-600 hover:text-rose-800 font-semibold text-[11px] px-1 py-1"
-                          >
-                            Cancel
-                          </button>
-                        )}
-                      </div>
-                    </td>
+          <>
+            {/* Mobile Booking Cards (Phones) */}
+            <div className="block sm:hidden divide-y divide-slate-100">
+              {bookings.map((b) => (
+                <div key={b.id} className="p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <span className="text-base font-black text-teal-700 bg-teal-50 px-2 py-0.5 rounded-lg border border-teal-200">
+                        #{b.tokenNumber}
+                      </span>
+                      <span className="font-bold text-slate-900 text-sm">{b.hospitalName}</span>
+                    </div>
+                    <Badge status={b.status} />
+                  </div>
+
+                  <div className="text-xs text-slate-600">
+                    <div>Doctor: <strong className="text-slate-800">{b.doctorName}</strong></div>
+                    <div className="text-slate-500 mt-0.5">Department: {b.departmentName}</div>
+                    <div className="text-[11px] text-slate-400 mt-1">
+                      Booked: {new Date(b.bookingTime).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-50">
+                    <button
+                      onClick={() => setSelectedQrBooking(b)}
+                      className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl border border-teal-200 bg-teal-50/60 hover:bg-teal-100 text-teal-800 font-bold text-xs transition"
+                    >
+                      <QrCode className="w-3.5 h-3.5 text-teal-600" />
+                      <span>View QR Pass</span>
+                    </button>
+                    {b.status === 'WAITING' && (
+                      <button
+                        onClick={() => handleCancelBooking(b.id)}
+                        className="text-rose-600 hover:text-rose-800 font-semibold text-xs px-2 py-1"
+                      >
+                        Cancel Token
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table View (Tablets & Desktops) */}
+            <div className="hidden sm:block overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-100">
+                  <tr>
+                    <th className="py-3 px-4">Token</th>
+                    <th className="py-3 px-4">Hospital</th>
+                    <th className="py-3 px-4">Doctor</th>
+                    <th className="py-3 px-4">Department</th>
+                    <th className="py-3 px-4">Booked At</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {bookings.map((b) => (
+                    <tr key={b.id} className="hover:bg-slate-50 transition">
+                      <td className="py-3 px-4 font-bold text-teal-700">#{b.tokenNumber}</td>
+                      <td className="py-3 px-4 font-semibold text-slate-800">{b.hospitalName}</td>
+                      <td className="py-3 px-4 text-slate-600">{b.doctorName}</td>
+                      <td className="py-3 px-4 text-slate-500">{b.departmentName}</td>
+                      <td className="py-3 px-4 text-slate-500">
+                        {new Date(b.bookingTime).toLocaleString([], {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </td>
+                      <td className="py-3 px-4">
+                        <Badge status={b.status} />
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="flex items-center justify-end space-x-2">
+                          <button
+                            onClick={() => setSelectedQrBooking(b)}
+                            className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:border-teal-500 hover:text-teal-600 text-slate-600 font-semibold text-[11px] transition shadow-2xs"
+                            title="View QR Code Pass"
+                          >
+                            <QrCode className="w-3.5 h-3.5 text-teal-600" />
+                            <span>QR Pass</span>
+                          </button>
+                          {b.status === 'WAITING' && (
+                            <button
+                              onClick={() => handleCancelBooking(b.id)}
+                              className="text-rose-600 hover:text-rose-800 font-semibold text-[11px] px-1 py-1"
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
       </>

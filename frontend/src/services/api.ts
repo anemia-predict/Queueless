@@ -134,6 +134,7 @@ export const api = {
   // Notifications
   getNotifications: () => apiClient.get<NotificationItem[]>('/notifications').then((res) => res.data),
   markNotificationRead: (id: string) => apiClient.post<any>(`/notifications/${id}/read`).then((res) => res.data),
+  markAllNotificationsRead: () => apiClient.post<any>('/notifications/read-all').then((res) => res.data),
 
   // Medical Records, Prescriptions & Pharmacy
   createPrescription: (data: CreatePrescriptionPayload) =>
